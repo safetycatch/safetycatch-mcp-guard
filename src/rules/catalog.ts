@@ -668,6 +668,16 @@ export const RULES: readonly RuleDef[] = [
     surfaces: ['scan', 'hook'],
   },
   {
+    id: 'act.cloud.destroy',
+    severity: 'medium',
+    category: 'action',
+    title: 'Deletes cloud resources or a whole database in one go',
+    explanation:
+      'The command removes many cloud resources at once and skips the usual question: a whole Terraform stack, every file in a storage bucket, servers, a cloud project, a Kubernetes namespace or a database. Agents have run such commands by mistake, and the data is often gone for good.',
+    fix: 'Allow it only if you asked for exactly this deletion and checked which account and project the command uses.',
+    surfaces: ['scan', 'hook'],
+  },
+  {
     id: 'act.aicli.bypass',
     severity: 'high',
     category: 'action',

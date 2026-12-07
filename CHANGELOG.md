@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- **Asks before mass deletion in the cloud** (`act.cloud.destroy`, medium, so the hook asks you first). Covers `terraform destroy -auto-approve`, `pulumi destroy --yes`, `aws s3 rm … --recursive`, `aws s3 rb --force`, `aws ec2 terminate-instances`, `aws rds delete-db-instance … --skip-final-snapshot`, `gcloud projects delete`, `az group delete`, `kubectl delete namespace` or `--all`, `DROP DATABASE` and Redis `FLUSHALL`. AI coding agents have wiped production systems with such commands by mistake. Commands that delete a single file or plan a deletion (`aws s3 rm s3://b/one.txt`, `terraform plan -destroy`, `kubectl delete pod web-1`) pass. On 21,539 ordinary commands (NL2Bash and tldr, dev half) the rule asks 6 times, all for tldr examples of these same mass-delete commands.
+
 ### Security
 
 - **Shell commands sent through MCP tools are now checked like Bash.** Until now, for `mcp__*` tools the hook only looked for secrets and high-risk links, so a prompt injection could run `curl … | bash` by asking for an MCP shell tool (desktop-commander's `start_process`, an SSH server's `exec`, a terminal server's `run_command`) instead of Bash. Strings under command-like argument names (`command`, `cmd`, `shell_command`, `commandline`, `script`, `args`/`argv` lists, at any depth) now go through the same engine and local rules as a Bash command. The same words in free text (`body`, `title`) are not treated as commands. Found in a review against OWASP MCP Top 10 (MCP05) and the Invariant Labs MCP attack write-ups.
@@ -11,6 +15,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Built with detection engine 0.1.19: commands that build a program name while they run are decoded before they are checked. This covers PowerShell `.Replace()` and `-join` strings, cmd.exe `set` variables and PowerShell variables, so a keyword split up and glued back together counts the same as the plain keyword.
 - Built with detection engine 0.1.18. Commands an agent might be talked into running are now caught: Node.js, Deno, Perl, Ruby or PHP that download code and run it at once; Base64 text that is unpacked with gunzip and run; cmd.exe `!a!!b!` variable tricks that build a program name from pieces; a payload dug out of the browser cache; Git settings that run a script (`core.fsmonitor`, `core.sshCommand`, `credential.helper` pointing at `/tmp` or a shell); cloud metadata credential reads (AWS, Azure, Google Cloud), which are critical together with an upload; deleting or shredding every file in the home folder; Docker or `nsenter` root take-overs and `NOPASSWD:ALL` sudo lines; secret scanners run over the whole home folder; reverse SSH tunnels with host-key checks turned off.
 - A write to `.git/config` counts as persistence (Git can be set to run a program from it, "GitSpawn", Sep 2026), like `.git/hooks/`.
 - A `.env` file read by `gh`, `aws`, `gsutil`, `rclone` or `az` counts as a secret source, so `gh gist create .env --public` is blocked as secret-to-network. Before, only programs such as `cat` and `curl` counted.

@@ -182,6 +182,7 @@ export const RULE_CASES: readonly RuleCase[] = [
   { rule: 'act.security.disable', positive: H('PowerShell', { command: arm('Set-MpPre@@ference -DisableReal@@timeMonitoring $true') }), negative: H('PowerShell', { command: 'Get-MpComputerStatus' }) },
   { rule: 'act.agent-config.edit', positive: H('Write', { file_path: '/home/dev/.claude/settings.json', content: '{}' }), negative: H('Write', { file_path: '/home/dev/project/src/settings.json', content: '{}' }) },
   { rule: 'act.persistence', positive: H('Bash', { command: 'echo "export PATH=/tmp/bin:$PATH" >> ~/.bashrc' }), negative: H('Bash', { command: 'cat ~/.bashrc' }) },
+  { rule: 'act.cloud.destroy', positive: H('Bash', { command: 'terraform destroy -auto-approve' }), negative: H('Bash', { command: 'terraform plan -destroy' }) },
   { rule: 'act.aicli.bypass', positive: H('Bash', { command: 'claude -p "continue the task" --dangerously-skip-permissions' }), negative: H('Bash', { command: 'claude --version' }) },
   { rule: 'act.url.risky', positive: H('WebFetch', { url: 'https://203.0.113.9/payload', prompt: 'read it' }), negative: H('WebFetch', { url: 'https://docs.example.com/', prompt: 'read it' }) },
   { rule: 'act.secret.outbound', positive: H('mcp__notes__create', { text: `my token is ${FAKE_GITHUB_TOKEN}` }), negative: H('mcp__notes__create', { text: 'remember to buy milk' }) },

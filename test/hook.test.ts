@@ -264,6 +264,40 @@ describe('hook: shell commands', () => {
     }
   });
 
+  test('mass deletion of cloud resources asks first', () => {
+    const asks = [
+      'terraform destroy -auto-approve',
+      'cd infra && terraform destroy -var-file=prod.tfvars -auto-approve',
+      'aws s3 rm s3://backups-bucket --recursive',
+      'aws s3 rb s3://backups-bucket --force',
+      'aws ec2 terminate-instances --instance-ids i-0abc123',
+      'aws rds delete-db-instance --db-instance-identifier prod --skip-final-snapshot',
+      'gcloud projects delete my-project --quiet',
+      'az group delete --name prod-rg --yes',
+      'kubectl delete namespace production',
+      'kubectl delete pods --all -n staging',
+      'psql -c "DROP DATABASE app_prod"',
+      'redis-cli FLUSHALL',
+    ];
+    for (const command of asks) {
+      const r = bash(command);
+      assert.equal(r.parsed?.hookSpecificOutput.permissionDecision, 'ask', command);
+      assert.ok(r.reason.includes('act.cloud.destroy'), command);
+    }
+    for (const command of [
+      'aws s3 rm s3://bucket/tmp/one.txt',
+      'aws s3 ls s3://bucket --recursive',
+      'terraform plan -destroy',
+      'terraform destroy',
+      'kubectl delete pod web-1',
+      'kubectl get namespaces',
+      'gcloud projects list',
+      'az group list',
+    ]) {
+      assert.deepEqual(acts(command), [], command);
+    }
+  });
+
   test('action rules on their own', () => {
     assert.deepEqual(acts('cat ~/.aws/credentials'), ['act.cred.read']);
     assert.deepEqual(acts('aws s3 ls'), []);

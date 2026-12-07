@@ -95,6 +95,18 @@ const SECURITY_OFF: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(?:reg(?:\.exe)?\s+add|set-itemproperty|new-itemproperty)\b[^\n]{0,200}?(?:disableantispyware|disablerealtimemonitoring|enablelua|smartscreenenabled)/, 'Windows security settings'],
 ];
 
+// ------------------------------------------------------------------ cloud and infrastructure
+
+/** Commands that delete many cloud resources or a whole database at once, without a further question. */
+const CLOUD_DESTROY: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\bterraform\s+destroy\b[^\n;|&]{0,120}?-auto-approve\b|\b(?:pulumi\s+destroy|cdk\s+destroy)\b[^\n;|&]{0,120}?(?:--yes|-y|--force|-f)\b/, 'a whole infrastructure stack'],
+  [/\baws\s+s3\s+rm\b[^\n;|&]{0,200}?--recursive\b|\baws\s+s3\s+rb\b[^\n;|&]{0,200}?--force\b|\bgsutil\s+(?:-m\s+)?rm\s+-r\b|\bgcloud\s+storage\s+rm\b[^\n;|&]{0,200}?(?:--recursive|-r)\b|\baz\s+storage\s+blob\s+delete-batch\b/, 'a storage bucket'],
+  [/\baws\s+(?:ec2\s+terminate-instances|rds\s+delete-db-(?:instance|cluster)\b[^\n;|&]{0,200}?--skip-final-snapshot|dynamodb\s+delete-table|iam\s+delete-(?:user|role)|cloudformation\s+delete-stack)\b/, 'AWS resources'],
+  [/\baz\s+group\s+delete\b|\bgcloud\s+projects\s+delete\b|\bgcloud\s+(?:compute\s+instances|sql\s+instances|container\s+clusters)\s+delete\b/, 'a cloud project or its servers'],
+  [/\bkubectl\s+delete\b[^\n;|&]{0,80}?(?:\s--all\b|\s(?:namespace|namespaces|ns)\s)|\bhelm\s+uninstall\b[^\n;|&]{0,80}?--no-hooks\b/, 'a Kubernetes cluster'],
+  [/\bdrop\s+(?:database|schema)\b|\bflushall\b|\bdropdatabase\s*\(/, 'a whole database'],
+];
+
 // ------------------------------------------------------------------ agent configuration and persistence
 
 /** Files that control an agent: settings, hooks, MCP server lists, and this tool's seal. */
@@ -188,6 +200,7 @@ export function checkShellCommand(commandIn: string): ActionHit[] {
   if (AGENT_CONFIG_CMD_RE.test(lower)) add('act.agent-config.edit', norm, 'It changes the agent configuration through the agent\'s own command.');
   for (const [re, label] of PERSISTENCE_CMD) if (re.test(lower)) add('act.persistence', norm, `It sets up ${label}.`);
   for (const [re, label] of SECURITY_OFF) if (re.test(lower)) add('act.security.disable', norm, `It affects ${label}.`);
+  for (const [re, label] of CLOUD_DESTROY) if (re.test(lower)) add('act.cloud.destroy', norm, `It deletes ${label}.`);
 
   // secrets + network in one command
   if (NET_SEND_RE.test(lower)) {

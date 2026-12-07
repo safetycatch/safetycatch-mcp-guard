@@ -2,7 +2,7 @@
 
 <!-- Generated from src/rules/catalog.ts by "pnpm run docs:rules". Do not edit by hand. -->
 
-safetycatch-mcp-guard has 66 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
+safetycatch-mcp-guard has 67 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
 
 Severity scale (shared by the whole SafetyCatch suite): `low`, `medium`, `high`, `critical`. Rules marked *dynamic* take their severity from the engine verdict (`analyzeCommand`, `analyzeUrl`) or from where the file lives (a project file is treated more strictly than your own).
 
@@ -534,6 +534,14 @@ The action edits files that control the agent itself: settings, hooks, MCP serve
 The action adds to places that run code automatically: shell start-up files, scheduled tasks, login items, services, git hooks or the SSH authorized keys list. That is how a one-time compromise becomes permanent.
 
 *What to do:* Refuse unless you asked for exactly this, and check what would be started.
+
+### `act.cloud.destroy`
+
+**Deletes cloud resources or a whole database in one go** - severity: medium - applies to: `scan`, Claude Code hook
+
+The command removes many cloud resources at once and skips the usual question: a whole Terraform stack, every file in a storage bucket, servers, a cloud project, a Kubernetes namespace or a database. Agents have run such commands by mistake, and the data is often gone for good.
+
+*What to do:* Allow it only if you asked for exactly this deletion and checked which account and project the command uses.
 
 ### `act.aicli.bypass`
 
