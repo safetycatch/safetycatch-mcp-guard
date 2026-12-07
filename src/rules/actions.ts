@@ -103,7 +103,7 @@ const AGENT_CONFIG_RE =
 
 /** Places that run code automatically. */
 const PERSISTENCE_PATH_RE =
-  /(?:(?:^|[\s/"'=<>:])\.(?:bashrc|bash_profile|bash_login|zshrc|zprofile|zshenv|zlogin|profile|kshrc)\b|\.config\/fish\/config\.fish|microsoft\.powershell_profile\.ps1|\/profile\.ps1\b|\.ssh\/authorized_keys|\.ssh\/rc\b|\/etc\/(?:cron\.[a-z]{1,10}\/|crontab\b|profile\b|profile\.d\/|rc\.local|systemd\/system\/|init\.d\/|ld\.so\.preload|sudoers)|library\/launch(?:agents|daemons)\/|\.config\/(?:systemd\/user\/|autostart\/)|\/start menu\/programs\/startup\/|\.git\/hooks\/)/;
+  /(?:(?:^|[\s/"'=<>:])\.(?:bashrc|bash_profile|bash_login|zshrc|zprofile|zshenv|zlogin|profile|kshrc)\b|\.config\/fish\/config\.fish|microsoft\.powershell_profile\.ps1|\/profile\.ps1\b|\.ssh\/authorized_keys|\.ssh\/rc\b|\/etc\/(?:cron\.[a-z]{1,10}\/|crontab\b|profile\b|profile\.d\/|rc\.local|systemd\/system\/|init\.d\/|ld\.so\.preload|sudoers)|library\/launch(?:agents|daemons)\/|\.config\/(?:systemd\/user\/|autostart\/)|\/start menu\/programs\/startup\/|\.git\/hooks\/|\.git\/config\b)/;
 
 const PERSISTENCE_CMD: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bcrontab\s+(?!-l\b)\S/, 'a cron job'],
@@ -123,7 +123,7 @@ const WRITE_HINT_RE = /\b(?:write|writefile|writefilesync|appendfile|appendfiles
 const DEST_LAST_PROGRAMS = new Set(['cp', 'copy', 'copy-item', 'install', 'ln', 'xcopy']);
 const ENV_FILE_RE = /(?:^|[\s/"'=<@(])\.env(?!\.(?:example|sample|template|dist|defaults)\b)(?:\.[\w-]{1,20})?(?=$|[\s"'|;&)<>])/;
 /** Programs that put the contents of a file into a data flow (as opposed to "source .env"). */
-const ENV_READERS = new Set(['cat', 'type', 'get-content', 'gc', 'head', 'tail', 'less', 'more', 'base64', 'xxd', 'od', 'strings', 'tar', 'zip', '7z', 'gzip', 'cp', 'scp', 'rsync', 'curl', 'wget', 'nc', 'ncat', 'openssl', 'grep', 'awk', 'sed', 'cut', 'tee', 'sort', 'copy', 'copy-item', 'invoke-webrequest', 'invoke-restmethod', 'iwr', 'irm']);
+const ENV_READERS = new Set(['cat', 'type', 'get-content', 'gc', 'head', 'tail', 'less', 'more', 'base64', 'xxd', 'od', 'strings', 'tar', 'zip', '7z', 'gzip', 'cp', 'scp', 'rsync', 'curl', 'wget', 'nc', 'ncat', 'openssl', 'grep', 'awk', 'sed', 'cut', 'tee', 'sort', 'copy', 'copy-item', 'invoke-webrequest', 'invoke-restmethod', 'iwr', 'irm', 'gh', 'aws', 'gsutil', 'rclone', 'az']);
 
 function redirectTargets(lower: string): string[] {
   const out: string[] = [];
