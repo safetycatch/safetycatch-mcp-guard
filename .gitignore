@@ -11,3 +11,5 @@ Thumbs.db
 .idea/
 # never commit a real seal by accident from the tool's own repo
 agent-seal.json
+# the release download, made by scripts/pack.ts
+release/

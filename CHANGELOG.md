@@ -4,7 +4,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-09
+
 ### Added
+
+- **One-command install.** Each version tag now makes a GitHub release with a ready-made npm package (`safetycatch-mcp-guard-<version>.tgz`) and `SHA256SUMS.txt`, built by `.github/workflows/release.yml` from the tagged source after the full check. Install with `npm install -g <address of the .tgz>` (README, "Install"); no pnpm, no build and no copy of the engine are needed, and `safetycatch-agent` works in any folder. `scripts/pack.ts` (`pnpm run release:pack`) makes the package with a package.json that has no build scripts or development tools, then installs it into a throw-away folder and starts it before anything is published.
 
 - **Asks before mass deletion in the cloud** (`act.cloud.destroy`, medium, so the hook asks you first). Covers `terraform destroy -auto-approve`, `pulumi destroy --yes`, `aws s3 rm … --recursive`, `aws s3 rb --force`, `aws ec2 terminate-instances`, `aws rds delete-db-instance … --skip-final-snapshot`, `gcloud projects delete`, `az group delete`, `kubectl delete namespace` or `--all`, `DROP DATABASE` and Redis `FLUSHALL`. AI coding agents have wiped production systems with such commands by mistake. Commands that delete a single file or plan a deletion (`aws s3 rm s3://b/one.txt`, `terraform plan -destroy`, `kubectl delete pod web-1`) pass. On 21,539 ordinary commands (NL2Bash and tldr, dev half) the rule asks 6 times, all for tldr examples of these same mass-delete commands.
 

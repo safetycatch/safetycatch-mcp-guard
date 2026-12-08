@@ -26,6 +26,19 @@ It is part of the [SafetyCatch](../README.md) suite and uses the shared [safetyc
 
 ## Install
 
+You need [Node.js](https://nodejs.org/) 22.18 or newer. Install it with one command (the line for the newest version is always on the [latest release](https://github.com/safetycatch/safetycatch-mcp-guard/releases/latest)):
+
+```bash
+npm install -g https://github.com/safetycatch/safetycatch-mcp-guard/releases/download/v0.2.0/safetycatch-mcp-guard-0.2.0.tgz
+safetycatch-agent help
+```
+
+On Windows, type this in Command Prompt. If PowerShell answers "running scripts is disabled on this system", PowerShell blocks the small launcher files npm adds, Command Prompt does not.
+
+To remove it: first take the hook out of your Claude Code settings (it is set to block every tool call if the program is missing), then `npm uninstall -g safetycatch-mcp-guard`. To update, run the install line of the newer release; the hook keeps working because the program stays in the same place.
+
+To build it from source instead:
+
 ```bash
 # from the SafetyCatch workspace (both folders side by side)
 cd safetycatch-engine && pnpm install --frozen-lockfile && pnpm run build
