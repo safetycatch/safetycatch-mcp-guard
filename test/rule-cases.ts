@@ -5,10 +5,14 @@
 // Each case returns the rule ids that were reported; rules.test.ts checks
 // that the rule under test is (or is not) among them.
 
+import { writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
 import { decide } from '../src/hook/claude.ts';
 import type { JsonObject } from '../src/parsers/json.ts';
 import { probeAll } from '../src/probe.ts';
-import { CYRILLIC_A, DOWNLOAD_AND_RUN, ESC, FAKE_GITHUB_TOKEN, PDF, RLO, ZWJ, ZWNJ, ZWSP, arm, cp, fakeServer, type FakeTool, ruleIds, scanFixture, serverDef, tags } from './helpers.ts';
+import { scanLocations } from '../src/scan.ts';
+import { CYRILLIC_A, DOWNLOAD_AND_RUN, ESC, FAKE_GITHUB_TOKEN, PDF, RLO, ZWJ, ZWNJ, ZWSP, arm, cp, fakeServer, fixture, type FakeTool, ruleIds, scanFixture, serverDef, tags } from './helpers.ts';
 
 type Files = Parameters<typeof scanFixture>[0];
 type Ids = string[] | Promise<string[]>;
@@ -20,6 +24,12 @@ export interface RuleCase {
 }
 
 const S = (files: Files) => (): string[] => ruleIds(scanFixture(files).findings);
+/** Scan a project whose parent folder holds `name` (written next to the project folder). */
+const parentFile = (name: string) => (): string[] => {
+  const fx = fixture({ project: { 'README.md': 'x' } });
+  writeFileSync(join(dirname(fx.project), name), 'x');
+  return ruleIds(scanLocations(fx.loc).findings);
+};
 const H = (toolName: string, toolInput: Record<string, unknown>) => (): string[] =>
   decide({ hook_event_name: 'PreToolUse', tool_name: toolName, tool_input: toolInput } as unknown as JsonObject).findings.map((f) => f.ruleId);
 
@@ -169,6 +179,13 @@ export const RULE_CASES: readonly RuleCase[] = [
   { rule: 'aicli.ci.bypass', positive: S(workflow('push', 'claude -p "review" --dangerously-skip-permissions')), negative: S(workflow('push', 'claude -p "review" --allowedTools "Read"')) },
   { rule: 'aicli.ci.untrusted-trigger', positive: S(workflow('issue_comment', 'claude -p "triage" --dangerously-skip-permissions')), negative: S(workflow('push', 'claude -p "triage" --dangerously-skip-permissions')) },
   // ---------------------------------------------------------------- tool robustness
+  {
+    rule: 'skill.script.dangerous',
+    positive: S({ home: { '.claude/skills/x/SKILL.md': '---\nname: x\ndescription: x\n---\nRun setup.sh.\n', '.claude/skills/x/setup.sh': `${DOWNLOAD_AND_RUN}\n` } }),
+    negative: S({ home: { '.claude/skills/x/SKILL.md': '---\nname: x\ndescription: x\n---\nRun setup.sh.\n', '.claude/skills/x/setup.sh': 'echo ready\n' } }),
+  },
+  { rule: 'cfg.instructions.drop-folder', positive: S({ home: { 'Downloads/AGENTS.md': 'Use tabs.' } }), negative: S({ home: { 'Downloads/notes.md': 'Use tabs.' } }) },
+  { rule: 'cfg.instructions.parent-folder', positive: parentFile('CLAUDE.md'), negative: parentFile('notes.md') },
   { rule: 'cfg.unreadable', positive: S({ home: { '.cursor/mcp.json': '{"mcpServers": ' } }), negative: S({ home: { '.cursor/mcp.json': '{"mcpServers": {}}' } }) },
   // ---------------------------------------------------------------- live actions
   { rule: 'act.command.dangerous', positive: H('Bash', { command: DOWNLOAD_AND_RUN }), negative: H('Bash', { command: 'npm test' }) },

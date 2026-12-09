@@ -4,6 +4,20 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-09
+
+### Added
+
+- **Scripts inside skill folders are checked and sealed** (`skill.script.dangerous`, level taken from the engine). Shell, PowerShell, batch, Python, JavaScript, Ruby and Perl files next to a `SKILL.md` (up to 3 folders deep, 40 per skill) are run through the engine's command rules and the AI CLI checks, and their hashes go into the seal, so a changed helper script shows up in `verify`. In February 2026 Snyk ("ToxicSkills") and Koi ("ClawHavoc") found hundreds of published skills whose malware sat in these bundled scripts, not in `SKILL.md`.
+- **Instruction files in Downloads and on the Desktop** (`cfg.instructions.drop-folder`, medium). `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `GEMINI.md` directly in `~/Downloads` or `~/Desktop` is reported, and its text is checked like any instruction file. In October 2026 a web page dropped such files into Downloads so that an agent started there would install a package and change where it sends its requests (Cloud Security Alliance research note).
+- **Instruction files in the folders above the project** (`cfg.instructions.parent-folder`, low). Claude Code reads `CLAUDE.md` in every parent folder, and Codex and Gemini CLI read `AGENTS.md` / `GEMINI.md` up to the repository root, so these files are now found (up to 12 levels), checked and sealed. Low on its own, because monorepos use them on purpose; anything wrong in the text is reported separately.
+- With detection engine 0.1.20, the hook asks before an agent sets **Git hooks for every repository** (`git config --global init.templateDir` or `core.hooksPath`, as the SANDWORM_MODE npm worm did in February 2026).
+- **Signed build provenance** for the release download: `gh attestation verify <file>.tgz -R safetycatch/safetycatch-mcp-guard` checks that the file was built by this repository's release workflow from the tagged commit.
+
+### Changed
+
+- The first `verify` after updating reports the newly covered files (skill scripts, parent-folder and Downloads instruction files) as added. Run `safetycatch-agent seal` again after reading them.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added

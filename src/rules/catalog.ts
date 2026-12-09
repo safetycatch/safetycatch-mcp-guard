@@ -524,6 +524,40 @@ export const RULES: readonly RuleDef[] = [
     surfaces: ['scan'],
   },
   {
+    // 0.3.0 (Snyk "ToxicSkills" and Koi "ClawHavoc", Feb 2026: hundreds of published skills hid malware in their
+    // bundled scripts, not in SKILL.md).
+    id: 'skill.script.dangerous',
+    severity: 'high',
+    dynamic: true,
+    category: 'skill',
+    title: 'Skill comes with a script that contains a dangerous command',
+    explanation:
+      'A script bundled in this skill\'s folder matches patterns used by malware, such as downloading code and running it, hiding a command, or sending files away. The agent runs these scripts when the skill tells it to, with your access.',
+    fix: 'Read the script. If you did not write it or cannot tell what it does, delete the skill folder and get the skill from a source you trust.',
+    surfaces: ['scan'],
+  },
+  {
+    // 0.3.0 (agent instruction files dropped into the Downloads folder by a web page, CSA research note, Oct 2026).
+    id: 'cfg.instructions.drop-folder',
+    severity: 'medium',
+    category: 'config',
+    title: 'Agent instruction file in your Downloads or Desktop folder',
+    explanation:
+      'Agents follow CLAUDE.md, AGENTS.md and GEMINI.md files in the folder they are started in and in the folders above it. A web page or a download can leave such a file in Downloads or on the Desktop; any agent started there (or in a folder unpacked there) then follows its instructions, for example to install a package or change where the agent sends its requests.',
+    fix: 'If you did not put this file there, read it and delete it. Do not start AI agents in Downloads or on the Desktop.',
+    surfaces: ['scan'],
+  },
+  {
+    id: 'cfg.instructions.parent-folder',
+    severity: 'low',
+    category: 'config',
+    title: 'Agent instruction file in a folder above this project',
+    explanation:
+      'Claude Code also reads CLAUDE.md in every folder above the one it starts in, and Codex and Gemini CLI read AGENTS.md and GEMINI.md up to the repository root, so this file steers every project below it. That is normal in a monorepo; elsewhere it is an easy place to hide instructions.',
+    fix: 'Check that you or your team wrote this file. Any other finding on it is reported separately.',
+    surfaces: ['scan'],
+  },
+  {
     id: 'agent.permission-bypass',
     severity: 'high',
     category: 'skill',

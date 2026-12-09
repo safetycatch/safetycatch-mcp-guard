@@ -2,7 +2,7 @@
 
 <!-- Generated from src/rules/catalog.ts by "pnpm run docs:rules". Do not edit by hand. -->
 
-safetycatch-mcp-guard has 67 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
+safetycatch-mcp-guard has 70 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
 
 Severity scale (shared by the whole SafetyCatch suite): `low`, `medium`, `high`, `critical`. Rules marked *dynamic* take their severity from the engine verdict (`analyzeCommand`, `analyzeUrl`) or from where the file lives (a project file is treated more strictly than your own).
 
@@ -417,6 +417,14 @@ This file uses the inline-command syntax, which runs a shell command as soon as 
 
 *What to do:* Read the command. Remove it, or keep it only if it is read-only and you trust the source.
 
+### `skill.script.dangerous`
+
+**Skill comes with a script that contains a dangerous command** - severity: high (dynamic) - applies to: `scan`
+
+A script bundled in this skill's folder matches patterns used by malware, such as downloading code and running it, hiding a command, or sending files away. The agent runs these scripts when the skill tells it to, with your access.
+
+*What to do:* Read the script. If you did not write it or cannot tell what it does, delete the skill folder and get the skill from a source you trust.
+
 ### `agent.permission-bypass`
 
 **Sub-agent runs with permission prompts off** - severity: high - applies to: `scan`
@@ -424,6 +432,32 @@ This file uses the inline-command syntax, which runs a shell command as soon as 
 This agent definition asks to run in a mode that skips permission prompts, or brings its own hooks or MCP servers. Work delegated to it would not be checked the way your main session is.
 
 *What to do:* Remove the permission mode line and any hooks or servers you did not add.
+
+## Files that could not be checked
+
+### `cfg.instructions.drop-folder`
+
+**Agent instruction file in your Downloads or Desktop folder** - severity: medium - applies to: `scan`
+
+Agents follow CLAUDE.md, AGENTS.md and GEMINI.md files in the folder they are started in and in the folders above it. A web page or a download can leave such a file in Downloads or on the Desktop; any agent started there (or in a folder unpacked there) then follows its instructions, for example to install a package or change where the agent sends its requests.
+
+*What to do:* If you did not put this file there, read it and delete it. Do not start AI agents in Downloads or on the Desktop.
+
+### `cfg.instructions.parent-folder`
+
+**Agent instruction file in a folder above this project** - severity: low - applies to: `scan`
+
+Claude Code also reads CLAUDE.md in every folder above the one it starts in, and Codex and Gemini CLI read AGENTS.md and GEMINI.md up to the repository root, so this file steers every project below it. That is normal in a monorepo; elsewhere it is an easy place to hide instructions.
+
+*What to do:* Check that you or your team wrote this file. Any other finding on it is reported separately.
+
+### `cfg.unreadable`
+
+**Could not check this file** - severity: low - applies to: `scan`
+
+The file is too large, not text, or not valid for its format, so it was not fully checked. A broken config can also be a sign of tampering. This is "could not check", not "safe".
+
+*What to do:* Open the file and fix or remove it, then scan again.
 
 ## AI CLI misuse in project code
 
@@ -466,16 +500,6 @@ A CI workflow runs an AI coding CLI with permission prompts or the sandbox disab
 This workflow can be started by people outside the project (issues, comments, pull requests from forks) and runs an AI coding CLI with safety checks disabled. Text written by a stranger can instruct the agent, which holds the job's tokens.
 
 *What to do:* Do not combine untrusted triggers with a bypass flag. Require a maintainer action, drop write permissions and secrets, or remove the flag.
-
-## Files that could not be checked
-
-### `cfg.unreadable`
-
-**Could not check this file** - severity: low - applies to: `scan`
-
-The file is too large, not text, or not valid for its format, so it was not fully checked. A broken config can also be a sign of tampering. This is "could not check", not "safe".
-
-*What to do:* Open the file and fix or remove it, then scan again.
 
 ## Live actions (Claude Code hook) and automatic commands
 

@@ -5,7 +5,7 @@
 // with a size cap, hashed, and never executed or changed.
 
 import { homedir } from 'node:os';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { DiscoveredFile } from '../types.ts';
 import { type DirEntry, expandPattern, isDirectory, MAX_FILE_BYTES, readTextCapped, type WalkBudget } from '../util/fs.ts';
 import { CODE_SPECS, FILE_SPECS, type FileSpec } from './registry.ts';
@@ -156,5 +156,77 @@ export function discover(loc: Locations, options: DiscoverOptions = {}): Discove
       if (out.length >= 5000) return out;
     }
   }
+  addSkillScripts(out, seen, cache);
+  addStrayInstructions(out, seen, loc);
   return out;
+}
+
+/** Scripts bundled next to a SKILL.md. Skills tell the agent to run them, so they are checked and sealed too. */
+const SKILL_SCRIPT_RE = /\.(?:sh|bash|zsh|ps1|psm1|bat|cmd|py|js|mjs|cjs|ts|rb|pl)$/i;
+const MAX_SCRIPTS_PER_SKILL = 40;
+
+function addSkillScripts(out: DiscoveredFile[], seen: Set<string>, cache: Map<string, DirEntry[]>): void {
+  const skills = out.filter((f) => f.kind === 'skill' && /(?:^|[\\/])SKILL\.md$/i.test(f.abs));
+  for (const skill of skills) {
+    const dir = dirname(skill.abs);
+    const budget: WalkBudget = { entries: 2000, cache };
+    let added = 0;
+    for (const rel of expandPattern(dir, '**/*', budget, 3)) {
+      if (added >= MAX_SCRIPTS_PER_SKILL || out.length >= 5000) return;
+      if (!SKILL_SCRIPT_RE.test(rel)) continue;
+      const abs = join(dir, rel);
+      if (!markSeen(seen, abs)) continue;
+      const read = readTextCapped(abs, MAX_FILE_BYTES);
+      out.push(fileFrom(read, { abs, display: skill.display.replace(/SKILL\.md$/i, rel), key: skill.key.replace(/SKILL\.md$/i, rel), agent: skill.agent, scope: skill.scope, kind: 'skill-script', format: 'text', spec: 'skill.script', verified: skill.verified }));
+      added += 1;
+    }
+  }
+}
+
+/** File names agents load as always-on instructions. */
+const INSTRUCTION_NAMES = ['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'GEMINI.md'];
+/** Folders where a web page can drop files without the person noticing. */
+const DROP_FOLDERS = ['Downloads', 'Desktop'];
+
+/**
+ * Instruction files outside the usual places: in Downloads or on the Desktop (dropped by a web page), and in the
+ * folders above the project (Claude Code reads CLAUDE.md in every parent folder; Codex and Gemini CLI read AGENTS.md
+ * and GEMINI.md up to the repository root), which steer every project below them.
+ */
+function addStrayInstructions(out: DiscoveredFile[], seen: Set<string>, loc: Locations): void {
+  const add = (abs: string, spec: string, scope: DiscoveredFile['scope'], key: string): void => {
+    if (out.length >= 5000 || !markSeen(seen, abs)) return;
+    const read = readTextCapped(abs, MAX_FILE_BYTES);
+    if (!read.ok && read.reason === 'unreadable') return; // not there (or not a file)
+    out.push(fileFrom(read, { abs, display: displayPath(abs, loc), key, agent: 'shared', scope, kind: 'instructions', format: 'markdown', spec, verified: false }));
+  };
+  if (loc.home !== null) {
+    for (const folder of DROP_FOLDERS) for (const name of INSTRUCTION_NAMES) add(join(loc.home, folder, name), 'stray.drop-folder', 'user', `home:${folder}/${name}`);
+  }
+  if (loc.project !== null) {
+    let dir = dirname(loc.project);
+    for (let level = 0; level < 12; level += 1) {
+      for (const name of INSTRUCTION_NAMES) {
+        const abs = join(dir, name);
+        add(abs, 'stray.parent-folder', 'project', `parent:${toPosix(relative(loc.project, abs))}`);
+      }
+      const up = dirname(dir);
+      if (up === dir) break;
+      dir = up;
+    }
+  }
+}
+
+/** False when the path was already seen in this scan (case-insensitive on Windows). */
+function markSeen(seen: Set<string>, abs: string): boolean {
+  const id = process.platform === 'win32' ? abs.toLowerCase() : abs;
+  if (seen.has(id)) return false;
+  seen.add(id);
+  return true;
+}
+
+function fileFrom(read: ReturnType<typeof readTextCapped>, base: Pick<DiscoveredFile, 'abs' | 'display' | 'key' | 'agent' | 'scope' | 'kind' | 'format' | 'spec' | 'verified'>): DiscoveredFile {
+  const file: DiscoveredFile = { ...base, volatile: false, size: read.size, sha256: read.ok ? read.sha256 : '', text: read.ok ? read.text : '' };
+  if (!read.ok) file.problem = read.reason;
+  return file;
 }

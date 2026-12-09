@@ -268,7 +268,7 @@ export interface Change {
   subject?: string;
 }
 
-const EXECUTING_KINDS: ReadonlySet<FileKind> = new Set<FileKind>(['settings', 'mcp', 'hooks', 'script']);
+const EXECUTING_KINDS: ReadonlySet<FileKind> = new Set<FileKind>(['settings', 'mcp', 'hooks', 'script', 'skill-script']);
 
 const PART_SEVERITY: Readonly<Record<keyof ServerParts, RiskLevel>> = { command: 'high', args: 'high', url: 'high', env: 'medium', headers: 'medium', options: 'medium' };
 

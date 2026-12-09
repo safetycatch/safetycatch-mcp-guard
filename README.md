@@ -29,11 +29,13 @@ It is part of the [SafetyCatch](../README.md) suite and uses the shared [safetyc
 You need [Node.js](https://nodejs.org/) 22.18 or newer. Install it with one command (the line for the newest version is always on the [latest release](https://github.com/safetycatch/safetycatch-mcp-guard/releases/latest)):
 
 ```bash
-npm install -g https://github.com/safetycatch/safetycatch-mcp-guard/releases/download/v0.2.0/safetycatch-mcp-guard-0.2.0.tgz
+npm install -g https://github.com/safetycatch/safetycatch-mcp-guard/releases/download/v0.3.0/safetycatch-mcp-guard-0.3.0.tgz
 safetycatch-agent help
 ```
 
 On Windows, type this in Command Prompt. If PowerShell answers "running scripts is disabled on this system", PowerShell blocks the small launcher files npm adds, Command Prompt does not.
+
+To check that the file you downloaded was built by this repository's release workflow from the tagged source (optional, needs the [GitHub CLI](https://cli.github.com/)): `gh attestation verify safetycatch-mcp-guard-0.3.0.tgz -R safetycatch/safetycatch-mcp-guard`.
 
 To remove it: first take the hook out of your Claude Code settings (it is set to block every tool call if the program is missing), then `npm uninstall -g safetycatch-mcp-guard`. To update, run the install line of the newer release; the hook keeps working because the program stays in the same place.
 
@@ -120,7 +122,7 @@ safetycatch-agent scan --project . --no-home --sarif agent.sarif   # upload to c
 
 ## What the findings mean
 
-67 rules, each with an id, a severity (`low`, `medium`, `high`, `critical`), a plain explanation and fix advice. Full list: [docs/RULES.md](docs/RULES.md).
+70 rules, each with an id, a severity (`low`, `medium`, `high`, `critical`), a plain explanation and fix advice. Full list: [docs/RULES.md](docs/RULES.md).
 
 | Group | Examples |
 |---|---|
@@ -129,9 +131,10 @@ safetycatch-agent scan --project . --no-home --sarif agent.sarif   # upload to c
 | **Hooks and helper commands** (`hook.*`) | a hook, status line or credential helper that downloads and runs code, talks to the network, or was shipped by the project |
 | **Permissions and settings** (`perm.*`, `settings.*`) | prompts switched off, sandbox off, every shell command pre-approved, broad wildcards, API endpoint redirected, hooks disabled, project MCP servers auto-approved |
 | **Instruction text** (`text.*`) | Unicode tag characters (the hidden text is decoded and shown), bidi controls, zero-width characters, variation-selector smuggling, look-alike letters, terminal escape codes; phrases that tell the agent to hide things from you, read credentials, send data out, ignore its instructions or switch off safeguards; hidden HTML comments; dangerous commands and risky links |
-| **Skills, commands, sub-agents** (`skill.*`, `agent.*`) | front matter that pre-approves the shell, inline commands that run on load, sub-agents without permission prompts |
+| **Skills, commands, sub-agents** (`skill.*`, `agent.*`) | front matter that pre-approves the shell, inline commands that run on load, dangerous commands in scripts bundled with a skill, sub-agents without permission prompts |
 | **AI CLI misuse** (`aicli.*`) | install scripts, scripts and CI jobs that start an AI CLI with permission-bypass flags |
 | **Live actions** (`act.*`) | what the Claude Code hook blocks |
+| **Instruction files in odd places** (`cfg.instructions.*`) | `CLAUDE.md` / `AGENTS.md` / `GEMINI.md` dropped into Downloads or on the Desktop, or in a folder above the project |
 | **Could not check** (`cfg.unreadable`) | a file that is too large, not text or not valid; never reported as "safe" |
 
 Which files and flags are known, and which of them were verified against vendor documentation: [docs/SUPPORTED_AGENTS.md](docs/SUPPORTED_AGENTS.md).
@@ -177,7 +180,7 @@ pnpm test             # node --test on the TypeScript sources
 pnpm run docs         # regenerate docs/RULES.md and docs/SUPPORTED_AGENTS.md
 ```
 
-The test suite has 745 tests (2026-12-07): parser robustness, one generated discovery test per known file location, a positive and a negative case for each of the 67 rules, seal / verify round trips including a rug-pull simulation against a fake MCP server, the hook protocol (allow, block, malformed input, fail closed), the MCP handshake in both protocol eras, SARIF shape, and hostile-input and timing cases. All fixtures are synthetic and live in temporary folders; tests never read or change real agent configuration.
+The test suite has 758 tests (2026-12-07): parser robustness, one generated discovery test per known file location, a positive and a negative case for each of the 67 rules, seal / verify round trips including a rug-pull simulation against a fake MCP server, the hook protocol (allow, block, malformed input, fail closed), the MCP handshake in both protocol eras, SARIF shape, and hostile-input and timing cases. All fixtures are synthetic and live in temporary folders; tests never read or change real agent configuration.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), [THREAT_MODEL.md](THREAT_MODEL.md), [ROADMAP.md](ROADMAP.md), [SECURITY.md](SECURITY.md), [CHANGELOG.md](CHANGELOG.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

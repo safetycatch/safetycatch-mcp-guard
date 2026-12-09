@@ -17,7 +17,7 @@ import { getRule } from './rules/catalog.ts';
 import { checkPackageJson, checkScriptFile, checkWorkflow, dependencyPackageFiles, hasLifecycleScripts } from './rules/code.ts';
 import { type RawFinding, checkProjectServers, checkServer, credentialTypes, extractServers } from './rules/mcp.ts';
 import { checkClaudeSettings, checkCodexConfig, checkCursorCliConfig, checkFrontMatter, checkGeminiSettings, checkHooksFile, checkVscodeSettings } from './rules/settings.ts';
-import { type TextKind, scanText } from './rules/text.ts';
+import { type TextKind, checkCommand, scanText } from './rules/text.ts';
 import type { AgentFinding, DiscoveredFile, McpServer, RiskLevel, ScanResult, ScanSummary } from './types.ts';
 import { listDir, readTextCapped } from './util/fs.ts';
 import { lineAt, sanitize } from './util/text.ts';
@@ -126,9 +126,17 @@ export function analyzeFile(file: DiscoveredFile): FileAnalysis {
     if (types.length > 0) raw.push({ ruleId: 'secret.plaintext', evidence: `${types.join(', ')} (value hidden)` });
   } else if (file.kind === 'script' || file.kind === 'shell-script') {
     checkScriptFile(file, raw);
+  } else if (file.kind === 'skill-script') {
+    checkScriptFile(file, raw);
+    // The whole script, as the agent would run it (capped). A script the engine cannot check surfaces as an error,
+    // never as "nothing found" (checkCommand does not swallow engine errors).
+    const result = checkCommand(file.text.slice(0, 64_000));
+    if (result !== null) raw.push({ ruleId: 'skill.script.dangerous', severity: result.severity, evidence: result.ruleIds.slice(0, 4).join(', '), note: `Why: ${result.reason}.` });
   } else if (file.kind === 'ci-workflow') {
     checkWorkflow(file, raw);
   }
+  if (file.spec === 'stray.drop-folder') raw.push({ ruleId: 'cfg.instructions.drop-folder' });
+  else if (file.spec === 'stray.parent-folder') raw.push({ ruleId: 'cfg.instructions.parent-folder' });
 
   return { findings: dedupe(raw).map((r) => makeFinding(file, r)), servers };
 }

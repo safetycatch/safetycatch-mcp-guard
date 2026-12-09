@@ -34,6 +34,7 @@ export type FileKind =
   | 'script' // script run by the agent runtime (workflows)
   | 'package-json'
   | 'shell-script'
+  | 'skill-script' // a script bundled in a skill folder
   | 'ci-workflow';
 
 export type FileFormat = 'json' | 'toml' | 'yaml' | 'markdown' | 'text';

@@ -6,7 +6,7 @@
 
 export const PRODUCT_NAME = 'safetycatch-mcp-guard';
 export const CLI_NAME = 'safetycatch-agent';
-export const VERSION = '0.2.0';
+export const VERSION = '0.3.0';
 export const SEAL_SCHEMA = 'safetycatch-mcp-guard-seal/1';
 export const INFO_URL = 'https://github.com/safetycatch/safetycatch-mcp-guard';
 
