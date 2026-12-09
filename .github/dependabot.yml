@@ -23,3 +23,7 @@ updates:
     ignore:
       # Linked from the sibling folder, not installed from a registry.
       - dependency-name: safetycatch-engine
+      # Node's types stay at the Node versions CI tests (22 and 24);
+      # a newer major would describe functions that users' Node does not have.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
