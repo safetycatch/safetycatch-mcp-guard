@@ -15,6 +15,7 @@ export type AgentId =
   | 'codex-cli'
   | 'kiro-cli'
   | 'opencode'
+  | 'antigravity'
   | 'other'
   | 'shared'
   | 'project-code';
@@ -36,7 +37,8 @@ export type FileKind =
   | 'package-json'
   | 'shell-script'
   | 'skill-script' // a script bundled in a skill folder
-  | 'ci-workflow';
+  | 'ci-workflow'
+  | 'vscode-tasks'; // .vscode/tasks.json (tasks that can run when the folder opens)
 
 export type FileFormat = 'json' | 'toml' | 'yaml' | 'markdown' | 'text';
 

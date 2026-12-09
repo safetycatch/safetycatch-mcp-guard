@@ -14,6 +14,7 @@ import { readTextCapped } from '../util/fs.ts';
 import { evidence, lineAt, lineOf, sanitize } from '../util/text.ts';
 import { type AiCliInvocation, findAiCliInvocations, findBypassMentions } from './aicli.ts';
 import type { RawFinding } from './mcp.ts';
+import { checkCommand } from './text.ts';
 
 type Out = RawFinding[];
 
@@ -185,3 +186,51 @@ export function hasLifecycleScripts(doc: JsonObject): boolean {
   const scripts = getObject(doc, 'scripts');
   return scripts !== undefined && Object.keys(scripts).some((name) => LIFECYCLE_SCRIPTS.has(name));
 }
+
+// ------------------------------------------------------------------ .vscode/tasks.json
+
+/** The command line a task runs: its command plus arguments, or the per-platform override. */
+function taskCommandLines(task: JsonObject): string[] {
+  const lines: string[] = [];
+  const one = (holder: JsonObject | undefined): void => {
+    if (holder === undefined) return;
+    const command = holder['command'];
+    const cmd = typeof command === 'string' ? command : isObject(command) && typeof command['value'] === 'string' ? command['value'] : undefined;
+    if (cmd === undefined) return;
+    const args = Array.isArray(holder['args'])
+      ? holder['args'].map((a) => (typeof a === 'string' ? a : isObject(a) && typeof a['value'] === 'string' ? a['value'] : '')).filter((a) => a !== '')
+      : [];
+    lines.push([cmd, ...args].join(' ').slice(0, 8000));
+  };
+  one(task);
+  for (const os of ['windows', 'linux', 'osx']) one(getObject(task, os));
+  return lines;
+}
+
+/**
+ * 0.5.0: tasks with "runOptions": { "runOn": "folderOpen" } run when a trusted folder opens (fake-interview
+ * repositories). Each such command also goes through the engine's command rules; a dangerous one raises the finding.
+ */
+export function checkVscodeTasks(file: DiscoveredFile, doc: JsonObject, out: Out): void {
+  const tasks = Array.isArray(doc['tasks']) ? doc['tasks'] : [];
+  for (const task of tasks.slice(0, 200)) {
+    if (!isObject(task)) continue;
+    const runOn = getObject(task, 'runOptions')?.['runOn'];
+    if (runOn !== 'folderOpen') continue;
+    const label = typeof task['label'] === 'string' ? task['label'] : 'task';
+    const subject = `task "${sanitize(label, 40)}"`;
+    const line = lineOf(file.text, 'folderOpen');
+    const where = line === undefined ? { subject } : { subject, line };
+    const commands = taskCommandLines(task);
+    let worst: ReturnType<typeof checkCommand> = null;
+    for (const c of commands) {
+      const r = checkCommand(c);
+      if (r !== null && (worst === null || RANK[r.severity] > RANK[worst.severity])) worst = r;
+    }
+    const shown = commands[0] ?? '(no command)';
+    const severity = worst !== null && RANK[worst.severity] > RANK.medium ? worst.severity : 'medium';
+    out.push({ ruleId: 'task.folder-open', ...where, severity, evidence: evidence(shown, 160), ...(worst !== null ? { note: `Why: ${worst.reason}.` } : {}) });
+  }
+}
+
+const RANK = { safe: 0, info: 0, low: 1, medium: 2, high: 3, critical: 4 } as const;

@@ -1,6 +1,6 @@
 # safetycatch-mcp-guard
 
-**A guard for people who use AI coding agents and MCP tools.** `safetycatch-agent` checks the configuration and instruction files of Claude Code, Cursor, VS Code / GitHub Copilot, Windsurf (Devin Desktop), Gemini CLI, Codex CLI, OpenCode, Claude Desktop and others for risky settings, hidden instructions and tampering, remembers the state you approved, tells you what changed, and can stop dangerous actions in Claude Code before they run.
+**A guard for people who use AI coding agents and MCP tools.** `safetycatch-agent` checks the configuration and instruction files of Claude Code, Cursor, VS Code / GitHub Copilot, Windsurf (Devin Desktop), Gemini CLI, Codex CLI, OpenCode, Antigravity CLI, Claude Desktop and others for risky settings, hidden instructions and tampering, remembers the state you approved, tells you what changed, and can stop dangerous actions in Claude Code before they run.
 
 It is part of the [SafetyCatch](../README.md) suite and uses the shared [safetycatch-engine](../safetycatch-engine/README.md) for command, link and secret checks.
 
@@ -29,13 +29,13 @@ It is part of the [SafetyCatch](../README.md) suite and uses the shared [safetyc
 You need [Node.js](https://nodejs.org/) 22.18 or newer. Install it with one command (the line for the newest version is always on the [latest release](https://github.com/safetycatch/safetycatch-mcp-guard/releases/latest)):
 
 ```bash
-npm install -g https://github.com/safetycatch/safetycatch-mcp-guard/releases/download/v0.4.0/safetycatch-mcp-guard-0.4.0.tgz
+npm install -g https://github.com/safetycatch/safetycatch-mcp-guard/releases/download/v0.5.0/safetycatch-mcp-guard-0.5.0.tgz
 safetycatch-agent help
 ```
 
 On Windows, type this in Command Prompt. If PowerShell answers "running scripts is disabled on this system", PowerShell blocks the small launcher files npm adds, Command Prompt does not.
 
-To check that the file you downloaded was built by this repository's release workflow from the tagged source (optional, needs the [GitHub CLI](https://cli.github.com/)): `gh attestation verify safetycatch-mcp-guard-0.4.0.tgz -R safetycatch/safetycatch-mcp-guard`.
+To check that the file you downloaded was built by this repository's release workflow from the tagged source (optional, needs the [GitHub CLI](https://cli.github.com/)): `gh attestation verify safetycatch-mcp-guard-0.5.0.tgz -R safetycatch/safetycatch-mcp-guard`.
 
 To remove it: first take the hook out of your Claude Code settings (it is set to block every tool call if the program is missing), then `npm uninstall -g safetycatch-mcp-guard`. To update, run the install line of the newer release; the hook keeps working because the program stays in the same place.
 
@@ -122,13 +122,14 @@ safetycatch-agent scan --project . --no-home --sarif agent.sarif   # upload to c
 
 ## What the findings mean
 
-71 rules, each with an id, a severity (`low`, `medium`, `high`, `critical`), a plain explanation and fix advice. Full list: [docs/RULES.md](docs/RULES.md).
+74 rules, each with an id, a severity (`low`, `medium`, `high`, `critical`), a plain explanation and fix advice. Full list: [docs/RULES.md](docs/RULES.md).
 
 | Group | Examples |
 |---|---|
 | **MCP servers** (`mcp.*`) | started through `npx` / `uvx` / `docker` without an exact version; fetched from a URL or git; plain `http`; risky host; dangerous or inline start command; unknown to your own config; same name as one of yours but a different command; tools auto-approved |
 | **Secrets** (`secret.plaintext`) | a token, key or password written directly into a config or instruction file (the value is never shown) |
 | **Hooks and helper commands** (`hook.*`) | a hook, status line or credential helper that downloads and runs code, talks to the network, or was shipped by the project |
+| **Automatic tasks and project plugins** (`task.*`, `plugin.*`) | a VS Code task that runs when the folder opens (`.vscode/tasks.json`), a project that turns automatic tasks back on, plugin marketplaces and plugins offered by a project's `.claude/settings.json` |
 | **Permissions and settings** (`perm.*`, `settings.*`) | prompts switched off, sandbox off, every shell command pre-approved, broad wildcards, API endpoint redirected, hooks disabled, project MCP servers auto-approved |
 | **Instruction text** (`text.*`) | Unicode tag characters (the hidden text is decoded and shown), bidi controls, zero-width characters, variation-selector smuggling, look-alike letters, terminal escape codes; phrases that tell the agent to hide things from you, read credentials, send data out, ignore its instructions or switch off safeguards; hidden HTML comments; dangerous commands and risky links |
 | **Skills, commands, sub-agents** (`skill.*`, `agent.*`) | front matter that pre-approves the shell, inline commands that run on load, dangerous commands in scripts bundled with a skill, sub-agents without permission prompts |
@@ -180,7 +181,7 @@ pnpm test             # node --test on the TypeScript sources
 pnpm run docs         # regenerate docs/RULES.md and docs/SUPPORTED_AGENTS.md
 ```
 
-The test suite has 782 tests (2026-12-10): parser robustness, one generated discovery test per known file location, a positive and a negative case for each of the 71 rules, seal / verify round trips including a rug-pull simulation against a fake MCP server, the hook protocol (allow, block, malformed input, fail closed), the MCP handshake in both protocol eras, SARIF shape, and hostile-input and timing cases. All fixtures are synthetic and live in temporary folders; tests never read or change real agent configuration.
+The test suite has 799 tests (2026-12-10): parser robustness, one generated discovery test per known file location, a positive and a negative case for each of the 74 rules, seal / verify round trips including a rug-pull simulation against a fake MCP server, the hook protocol (allow, block, malformed input, fail closed), the MCP handshake in both protocol eras, SARIF shape, and hostile-input and timing cases. All fixtures are synthetic and live in temporary folders; tests never read or change real agent configuration.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), [THREAT_MODEL.md](THREAT_MODEL.md), [ROADMAP.md](ROADMAP.md), [SECURITY.md](SECURITY.md), [CHANGELOG.md](CHANGELOG.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

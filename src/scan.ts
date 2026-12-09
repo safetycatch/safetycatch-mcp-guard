@@ -14,7 +14,7 @@ import { MSG } from './messages.ts';
 import { parseToml } from './parsers/toml.ts';
 import { PRODUCT_NAME, VERSION } from './product.ts';
 import { getRule } from './rules/catalog.ts';
-import { checkPackageJson, checkScriptFile, checkWorkflow, dependencyPackageFiles, hasLifecycleScripts } from './rules/code.ts';
+import { checkPackageJson, checkScriptFile, checkVscodeTasks, checkWorkflow, dependencyPackageFiles, hasLifecycleScripts } from './rules/code.ts';
 import { type RawFinding, checkProjectServers, checkServer, credentialTypes, extractServers } from './rules/mcp.ts';
 import { checkClaudeSettings, checkCodexConfig, checkCursorCliConfig, checkFrontMatter, checkGeminiSettings, checkHooksFile, checkOpencodeConfig, checkVscodeSettings } from './rules/settings.ts';
 import { type TextKind, checkCommand, scanText } from './rules/text.ts';
@@ -78,7 +78,7 @@ export function analyzeFile(file: DiscoveredFile): FileAnalysis {
       unreadable(MSG.fileInvalid(file.format.toUpperCase(), err instanceof Error ? err.message : 'parse error'));
     }
     if (doc !== null) {
-      if (file.kind !== 'package-json') {
+      if (file.kind !== 'package-json' && file.kind !== 'vscode-tasks') {
         for (const server of extractServers(file, doc)) {
           servers.push(server);
           raw.push(...checkServer(server));
@@ -95,6 +95,8 @@ export function analyzeFile(file: DiscoveredFile): FileAnalysis {
         checkHooksFile(file, doc, raw);
       } else if (file.kind === 'package-json') {
         checkPackageJson(file, doc, raw);
+      } else if (file.kind === 'vscode-tasks') {
+        checkVscodeTasks(file, doc, raw);
       } else if (file.kind === 'command' && file.format === 'toml') {
         // Gemini CLI custom command: the prompt is instruction text
         const prompt = getString(doc, 'prompt') ?? '';

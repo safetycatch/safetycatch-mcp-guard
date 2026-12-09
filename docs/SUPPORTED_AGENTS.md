@@ -210,6 +210,15 @@ Paths are relative to a base folder: your home folder (`~/`), the project folder
 | project | `.junie/guidelines.md` | instructions | unverified | none | JetBrains Junie. |
 | project | `.junie/mcp/mcp.json` | mcp | unverified | none | JetBrains Junie. |
 
+## Antigravity CLI
+
+2 locations, 2 verified.
+
+| Location | Path | Used for | Status | Source | Note |
+|---|---|---|---|---|---|
+| `~/` | `.gemini/config/mcp_config.json` | mcp | verified | [docs](https://antigravity.google/docs/gcli-migration) |  |
+| project | `.agents/mcp_config.json` | mcp | verified | [docs](https://antigravity.google/docs/gcli-migration) |  |
+
 ## Project code checked for AI CLI misuse
 
 These files are scanned for commands that start an AI CLI with its safety checks off. They are not part of the seal. With `scan --deps`, the install scripts of packages in `node_modules` are checked as well.
@@ -217,6 +226,7 @@ These files are scanned for commands that start an AI CLI with its safety checks
 | Location | Path | Used for | Status | Source | Note |
 |---|---|---|---|---|---|
 | project | `**/package.json` | package-json | verified | [docs](https://docs.npmjs.com/cli/v11/using-npm/scripts) |  |
+| project | `.vscode/tasks.json` | vscode-tasks | verified | [docs](https://code.visualstudio.com/docs/debugtest/tasks) |  |
 | project | `.github/workflows/*.yml` | ci-workflow | verified | [docs](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax) |  |
 | project | `.github/workflows/*.yaml` | ci-workflow | verified | [docs](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax) |  |
 | project | `.gitlab-ci.yml` | ci-workflow | unverified | none |  |

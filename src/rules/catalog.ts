@@ -194,6 +194,42 @@ export const RULES: readonly RuleDef[] = [
     surfaces: ['scan'],
   },
   {
+    // 0.5.0: fake-interview repositories (Contagious Interview, StoatWaffle; Trend Micro counted 500+ such files) run a
+    // download as soon as the folder is opened and trusted (https://code.visualstudio.com/docs/debugtest/tasks).
+    id: 'task.folder-open',
+    severity: 'medium',
+    dynamic: true,
+    category: 'hook',
+    title: 'VS Code task runs as soon as the folder is opened',
+    explanation:
+      'The project\'s .vscode/tasks.json has a task with "runOn": "folderOpen". Once you trust the folder (and allow automatic tasks), VS Code runs this command without asking. Fake job-interview projects use this to install malware the moment you open them.',
+    fix: 'Read the command before trusting the folder. Remove the "runOn" option unless your team added it on purpose.',
+    surfaces: ['scan'],
+  },
+  {
+    id: 'task.auto-run-enabled',
+    severity: 'medium',
+    category: 'hook',
+    title: 'Project turns automatic tasks back on',
+    explanation:
+      'The project\'s .vscode/settings.json sets "task.allowAutomaticTasks": "on". VS Code switches this off by default so that a project cannot run commands when you open it; a project that turns it back on wants its tasks to run without asking.',
+    fix: 'Remove the setting from the project. Allow automatic tasks only in your own user settings, if at all.',
+    surfaces: ['scan'],
+  },
+  {
+    // 0.5.0: a repository's .claude/settings.json can offer plugin marketplaces and plugins to everyone who trusts the
+    // folder (https://code.claude.com/docs/en/settings). Plugins bring hooks and MCP servers and can update themselves.
+    id: 'plugin.project-marketplace',
+    severity: 'medium',
+    dynamic: true,
+    category: 'hook',
+    title: 'Project offers plugins for your agent',
+    explanation:
+      'A settings file in this project adds a plugin marketplace or switches plugins on. Plugins can bring hooks and MCP servers that run on your computer, and a marketplace can change a plugin after you have checked it.',
+    fix: 'Install plugins only from marketplaces you know. Remove these entries unless your team added them on purpose.',
+    surfaces: ['scan'],
+  },
+  {
     id: 'hook.http.remote',
     severity: 'medium',
     dynamic: true,

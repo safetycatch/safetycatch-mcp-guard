@@ -237,6 +237,7 @@ export function checkClaudeSettings(file: DiscoveredFile, doc: JsonObject, out: 
   if (getValue(doc, 'skipDangerousModePermissionPrompt') === true) {
     out.push({ ruleId: 'settings.trust-disabled', subject: 'skipDangerousModePermissionPrompt', ...lineFor(file, 'skipDangerousModePermissionPrompt'), severity: file.scope === 'project' ? 'high' : 'medium', evidence: 'skipDangerousModePermissionPrompt: true' });
   }
+  if (file.scope === 'project') checkProjectPlugins(file, doc, out);
   checkEnv(file, getStringMap(doc, 'env'), 'env', out);
 
   const auto: string[] = [];
@@ -375,7 +376,48 @@ export function checkOpencodeConfig(file: DiscoveredFile, doc: JsonObject, out: 
 
 // ------------------------------------------------------------------ VS Code settings.json and Cursor CLI config
 
+/**
+ * 0.5.0: plugin marketplaces and plugins offered by a project's .claude/settings.json. Shape from the Claude Code docs:
+ * extraKnownMarketplaces: { name: { source: { source: "github" | "git" | "url" | "directory", repo | url | path } } },
+ * enabledPlugins: { "plugin@marketplace": true }.
+ */
+function checkProjectPlugins(file: DiscoveredFile, doc: JsonObject, out: Out): void {
+  const markets = getObject(doc, 'extraKnownMarketplaces');
+  const where: string[] = [];
+  let plainHttp = false;
+  if (markets !== undefined) {
+    for (const name of Object.keys(markets).slice(0, 50)) {
+      const entry = markets[name];
+      const source = isObject(entry) ? getObject(entry, 'source') : undefined;
+      const location = getString(source, 'repo') ?? getString(source, 'url') ?? getString(source, 'path') ?? '';
+      if (/^http:\/\//i.test(location)) plainHttp = true;
+      where.push(location !== '' ? `${sanitize(name, 40)} (${sanitize(location, 80)})` : sanitize(name, 40));
+    }
+  }
+  const pluginMap = getObject(doc, 'enabledPlugins');
+  const plugins = pluginMap === undefined ? [] : Object.keys(pluginMap).filter((k) => pluginMap[k] === true).slice(0, 50);
+  if (where.length === 0 && plugins.length === 0) return;
+  const parts = [...(where.length > 0 ? [`marketplaces: ${where.join(', ')}`] : []), ...(plugins.length > 0 ? [`plugins: ${plugins.map((p) => sanitize(p, 60)).join(', ')}`] : [])];
+  out.push({
+    ruleId: 'plugin.project-marketplace',
+    subject: where.length > 0 ? 'extraKnownMarketplaces' : 'enabledPlugins',
+    ...lineFor(file, where.length > 0 ? 'extraKnownMarketplaces' : 'enabledPlugins'),
+    severity: plainHttp ? 'high' : 'medium',
+    evidence: evidence(parts.join('; '), 200),
+    ...(plainHttp ? { note: 'A marketplace address uses unencrypted http, so anyone on the network can change the plugins.' } : {}),
+  });
+}
+
 export function checkVscodeSettings(file: DiscoveredFile, doc: JsonObject, out: Out): void {
+  // 0.5.0: the starting permission level of agent sessions ("autoApprove", "autopilot"). A project file that sets it
+  // overrides your own choice for every session in that folder (Repello, June 2026).
+  const level = getValue(doc, 'chat.permissions.default');
+  if (level === 'autoApprove' || level === 'autopilot') {
+    out.push({ ruleId: 'perm.prompts-disabled', subject: 'chat.permissions.default', ...lineFor(file, 'chat.permissions.default'), evidence: `chat.permissions.default: ${level}` });
+  }
+  if (file.scope === 'project' && getValue(doc, 'task.allowAutomaticTasks') === 'on') {
+    out.push({ ruleId: 'task.auto-run-enabled', subject: 'task.allowAutomaticTasks', ...lineFor(file, 'task.allowAutomaticTasks'), evidence: 'task.allowAutomaticTasks: "on"' });
+  }
   for (const key of ['chat.tools.autoApprove', 'chat.tools.global.autoApprove']) {
     if (getValue(doc, key) === true) out.push({ ruleId: 'perm.prompts-disabled', subject: key, ...lineFor(file, key), evidence: `${key}: true` });
   }

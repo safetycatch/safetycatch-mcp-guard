@@ -197,12 +197,18 @@ export const FILE_SPECS: readonly FileSpec[] = [
   { id: 'cline.project.rules-file', agent: 'other', scope: 'project', base: 'project', pattern: '.clinerules', kind: 'rules', format: 'markdown', verified: false, source: UNVERIFIED, note: 'Cline.' },
   { id: 'cline.project.rules-dir', agent: 'other', scope: 'project', base: 'project', pattern: '.clinerules/*.md', kind: 'rules', format: 'markdown', verified: false, source: UNVERIFIED, note: 'Cline.' },
   { id: 'junie.project.guidelines', agent: 'other', scope: 'project', base: 'project', pattern: '.junie/guidelines.md', kind: 'instructions', format: 'markdown', verified: false, source: UNVERIFIED, note: 'JetBrains Junie.' },
+  // 0.5.0: Antigravity CLI (agy), which replaced Gemini CLI for free and Pro users in June 2026. Only the MCP files are
+  // documented; its permission settings are not checked until their keys are confirmed.
+  { id: 'antigravity.user.mcp', agent: 'antigravity', scope: 'user', base: 'home', pattern: '.gemini/config/mcp_config.json', kind: 'mcp', format: 'json', verified: true, source: 'https://antigravity.google/docs/gcli-migration' },
+  { id: 'antigravity.project.mcp', agent: 'antigravity', scope: 'project', base: 'project', pattern: '.agents/mcp_config.json', kind: 'mcp', format: 'json', verified: true, source: 'https://antigravity.google/docs/gcli-migration' },
   { id: 'junie.project.mcp', agent: 'other', scope: 'project', base: 'project', pattern: '.junie/mcp/mcp.json', kind: 'mcp', format: 'json', verified: false, source: UNVERIFIED, note: 'JetBrains Junie.' },
 ];
 
 /** Project code that is checked for AI CLI misuse. Not part of the seal. */
 export const CODE_SPECS: readonly FileSpec[] = [
   { id: 'code.package-json', agent: 'project-code', scope: 'project', base: 'project', pattern: '**/package.json', kind: 'package-json', format: 'json', verified: true, source: 'https://docs.npmjs.com/cli/v11/using-npm/scripts', maxDepth: 3 },
+  // 0.5.0: tasks that VS Code runs when the folder is opened (fake-interview repositories, Contagious Interview).
+  { id: 'code.vscode-tasks', agent: 'project-code', scope: 'project', base: 'project', pattern: '.vscode/tasks.json', kind: 'vscode-tasks', format: 'json', verified: true, source: 'https://code.visualstudio.com/docs/debugtest/tasks' },
   { id: 'code.github-workflows', agent: 'project-code', scope: 'project', base: 'project', pattern: '.github/workflows/*.yml', kind: 'ci-workflow', format: 'yaml', verified: true, source: 'https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax' },
   { id: 'code.github-workflows-yaml', agent: 'project-code', scope: 'project', base: 'project', pattern: '.github/workflows/*.yaml', kind: 'ci-workflow', format: 'yaml', verified: true, source: 'https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax' },
   { id: 'code.gitlab-ci', agent: 'project-code', scope: 'project', base: 'project', pattern: '.gitlab-ci.yml', kind: 'ci-workflow', format: 'yaml', verified: false, source: UNVERIFIED },
@@ -225,6 +231,7 @@ export const AGENT_NAMES: Readonly<Record<AgentId, string>> = {
   'claude-desktop': 'Claude Desktop',
   cursor: 'Cursor',
   vscode: 'VS Code / GitHub Copilot',
+  antigravity: 'Antigravity CLI',
   windsurf: 'Windsurf (Devin Desktop)',
   'gemini-cli': 'Gemini CLI',
   'codex-cli': 'Codex CLI',

@@ -4,6 +4,20 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-10
+
+### Added
+
+- **VS Code tasks that run when the folder opens** (`task.folder-open`). The project's `.vscode/tasks.json` is checked for tasks with `"runOptions": { "runOn": "folderOpen" }`, which VS Code runs once the folder is trusted. Fake job-interview repositories use this to install malware as soon as they are opened (Contagious Interview; CSA research note, 27 Oct 2026). Medium on its own; each such command, including `windows` / `linux` / `osx` overrides, also goes through the engine's command rules, and a dangerous one raises the finding to high or critical.
+- **Project turns automatic tasks back on** (`task.auto-run-enabled`): `"task.allowAutomaticTasks": "on"` in a project's `.vscode/settings.json`.
+- **VS Code agent sessions that start without asking**: `"chat.permissions.default": "autoApprove"` or `"autopilot"` in VS Code settings is `perm.prompts-disabled` (a project file sets it for every session in that folder).
+- **Plugins offered by a project** (`plugin.project-marketplace`): `extraKnownMarketplaces` and `enabledPlugins` in a project's `.claude/settings.json`. Plugins can bring hooks and MCP servers and update themselves. Medium; high when a marketplace address uses plain http. The same keys in your own user settings stay quiet.
+- **Antigravity CLI** MCP files: `~/.gemini/config/mcp_config.json` and the workspace `.agents/mcp_config.json` (Antigravity's migration guide). Its permission settings are not checked yet, because their key names could not be confirmed in the documentation.
+
+### Changed
+
+- Built with detection engine 0.1.23, which also recognises pasted commands that write into an agent's settings or point it at another settings file.
+
 ## [0.4.0] - 2026-12-10
 
 ### Added

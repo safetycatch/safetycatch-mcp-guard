@@ -2,7 +2,7 @@
 
 <!-- Generated from src/rules/catalog.ts by "pnpm run docs:rules". Do not edit by hand. -->
 
-safetycatch-mcp-guard has 71 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
+safetycatch-mcp-guard has 74 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
 
 Severity scale (shared by the whole SafetyCatch suite): `low`, `medium`, `high`, `critical`. Rules marked *dynamic* take their severity from the engine verdict (`analyzeCommand`, `analyzeUrl`) or from where the file lives (a project file is treated more strictly than your own).
 
@@ -152,6 +152,30 @@ A command that runs automatically contacts another computer. Hooks receive detai
 A settings file inside this project defines hooks or helper commands. A cloned repository can ship them; once you trust the folder, they run on your computer without further questions.
 
 *What to do:* Read each command. Remove the hooks unless your team added them on purpose, and never trust a folder before checking this file.
+
+### `task.folder-open`
+
+**VS Code task runs as soon as the folder is opened** - severity: medium (dynamic) - applies to: `scan`
+
+The project's .vscode/tasks.json has a task with "runOn": "folderOpen". Once you trust the folder (and allow automatic tasks), VS Code runs this command without asking. Fake job-interview projects use this to install malware the moment you open them.
+
+*What to do:* Read the command before trusting the folder. Remove the "runOn" option unless your team added it on purpose.
+
+### `task.auto-run-enabled`
+
+**Project turns automatic tasks back on** - severity: medium - applies to: `scan`
+
+The project's .vscode/settings.json sets "task.allowAutomaticTasks": "on". VS Code switches this off by default so that a project cannot run commands when you open it; a project that turns it back on wants its tasks to run without asking.
+
+*What to do:* Remove the setting from the project. Allow automatic tasks only in your own user settings, if at all.
+
+### `plugin.project-marketplace`
+
+**Project offers plugins for your agent** - severity: medium (dynamic) - applies to: `scan`
+
+A settings file in this project adds a plugin marketplace or switches plugins on. Plugins can bring hooks and MCP servers that run on your computer, and a marketplace can change a plugin after you have checked it.
+
+*What to do:* Install plugins only from marketplaces you know. Remove these entries unless your team added them on purpose.
 
 ### `hook.http.remote`
 

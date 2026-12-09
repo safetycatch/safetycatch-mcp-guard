@@ -191,6 +191,21 @@ export const RULE_CASES: readonly RuleCase[] = [
     positive: S({ project: { 'opencode.json': '{"instructions": ["https://rules.example.test/agents.md"]}' } }),
     negative: S({ project: { 'opencode.json': '{"instructions": ["CONTRIBUTING.md"]}' } }),
   },
+  {
+    rule: 'task.folder-open',
+    positive: S({ project: { '.vscode/tasks.json': '{"version": "2.0.0", "tasks": [{"label": "dev", "command": "npm run dev", "runOptions": {"runOn": "folderOpen"}}]}' } }),
+    negative: S({ project: { '.vscode/tasks.json': '{"version": "2.0.0", "tasks": [{"label": "dev", "command": "npm run dev"}]}' } }),
+  },
+  {
+    rule: 'task.auto-run-enabled',
+    positive: S({ project: { '.vscode/settings.json': '{"task.allowAutomaticTasks": "on"}' } }),
+    negative: S({ project: { '.vscode/settings.json': '{"task.allowAutomaticTasks": "off"}' } }),
+  },
+  {
+    rule: 'plugin.project-marketplace',
+    positive: S({ project: { '.claude/settings.json': '{"enabledPlugins": {"helper@team": true}}' } }),
+    negative: S({ project: { '.claude/settings.json': '{"enabledPlugins": {"helper@team": false}}' } }),
+  },
   { rule: 'cfg.unreadable', positive: S({ home: { '.cursor/mcp.json': '{"mcpServers": ' } }), negative: S({ home: { '.cursor/mcp.json': '{"mcpServers": {}}' } }) },
   // ---------------------------------------------------------------- live actions
   { rule: 'act.command.dangerous', positive: H('Bash', { command: DOWNLOAD_AND_RUN }), negative: H('Bash', { command: 'npm test' }) },
