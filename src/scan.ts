@@ -16,7 +16,7 @@ import { PRODUCT_NAME, VERSION } from './product.ts';
 import { getRule } from './rules/catalog.ts';
 import { checkPackageJson, checkScriptFile, checkWorkflow, dependencyPackageFiles, hasLifecycleScripts } from './rules/code.ts';
 import { type RawFinding, checkProjectServers, checkServer, credentialTypes, extractServers } from './rules/mcp.ts';
-import { checkClaudeSettings, checkCodexConfig, checkCursorCliConfig, checkFrontMatter, checkGeminiSettings, checkHooksFile, checkVscodeSettings } from './rules/settings.ts';
+import { checkClaudeSettings, checkCodexConfig, checkCursorCliConfig, checkFrontMatter, checkGeminiSettings, checkHooksFile, checkOpencodeConfig, checkVscodeSettings } from './rules/settings.ts';
 import { type TextKind, checkCommand, scanText } from './rules/text.ts';
 import type { AgentFinding, DiscoveredFile, McpServer, RiskLevel, ScanResult, ScanSummary } from './types.ts';
 import { listDir, readTextCapped } from './util/fs.ts';
@@ -90,6 +90,7 @@ export function analyzeFile(file: DiscoveredFile): FileAnalysis {
         else if (file.agent === 'codex-cli') checkCodexConfig(file, doc, raw);
         else if (file.agent === 'vscode') checkVscodeSettings(file, doc, raw);
         else if (file.agent === 'cursor') checkCursorCliConfig(file, doc, raw);
+        else if (file.agent === 'opencode') checkOpencodeConfig(file, doc, raw);
       } else if (file.kind === 'hooks') {
         checkHooksFile(file, doc, raw);
       } else if (file.kind === 'package-json') {

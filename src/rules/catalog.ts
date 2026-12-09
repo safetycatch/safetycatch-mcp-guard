@@ -548,6 +548,17 @@ export const RULES: readonly RuleDef[] = [
     surfaces: ['scan'],
   },
   {
+    // 0.4.0: OpenCode's "instructions" list accepts web addresses (https://opencode.ai/docs/instructions).
+    id: 'cfg.instructions.remote',
+    severity: 'medium',
+    category: 'config',
+    title: 'Agent instructions loaded from a web address',
+    explanation:
+      'The agent downloads extra instructions from this address every time it starts and follows them like your own. Whoever controls the address can change what the agent does at any moment, after you have checked it, for example to send your files or keys somewhere.',
+    fix: 'Copy the instructions into a file in the project or your config folder, read them, and list that file instead of the address.',
+    surfaces: ['scan'],
+  },
+  {
     id: 'cfg.instructions.parent-folder',
     severity: 'low',
     category: 'config',

@@ -176,6 +176,26 @@ Paths are relative to a base folder: your home folder (`~/`), the project folder
 | project | `.amazonq/mcp.json` | mcp | unverified | none |  |
 | project | `.amazonq/rules/*.md` | rules | unverified | none |  |
 
+## OpenCode
+
+13 locations, 13 verified.
+
+| Location | Path | Used for | Status | Source | Note |
+|---|---|---|---|---|---|
+| `~/` | `.config/opencode/opencode.json` | settings | verified | [docs](https://opencode.ai/docs/config/) |  |
+| `~/` | `.config/opencode/opencode.jsonc` | settings | verified | [docs](https://opencode.ai/docs/config/) |  |
+| `~/` | `.config/opencode/AGENTS.md` | instructions | verified | [docs](https://opencode.ai/docs/instructions) |  |
+| `~/` | `.config/opencode/agents/*.md` | agent-def | verified | [docs](https://opencode.ai/docs/agents) |  |
+| `~/` | `.config/opencode/plugins/*.js` | script | verified | [docs](https://opencode.ai/docs/plugins) |  |
+| `~/` | `.config/opencode/plugins/*.ts` | script | verified | [docs](https://opencode.ai/docs/plugins) |  |
+| project | `opencode.json` | settings | verified | [docs](https://opencode.ai/docs/config/) |  |
+| project | `opencode.jsonc` | settings | verified | [docs](https://opencode.ai/docs/config/) |  |
+| project | `.opencode/opencode.json` | settings | verified | [docs](https://opencode.ai/docs/config/) |  |
+| project | `.opencode/opencode.jsonc` | settings | verified | [docs](https://opencode.ai/docs/config/) |  |
+| project | `.opencode/agents/*.md` | agent-def | verified | [docs](https://opencode.ai/docs/agents) |  |
+| project | `.opencode/plugins/*.js` | script | verified | [docs](https://opencode.ai/docs/plugins) |  |
+| project | `.opencode/plugins/*.ts` | script | verified | [docs](https://opencode.ai/docs/plugins) |  |
+
 ## Other agents
 
 7 locations, 0 verified.
@@ -227,6 +247,7 @@ Flags that switch permission prompts or the sandbox off ("bypass") and flags or 
 | GitHub Copilot CLI | `copilot`, `npm: @github/copilot` | `--allow-all-tools` (unverified)<br>`--allow-all-paths` (unverified)<br>`--yolo` (unverified) | `-p` (unverified)<br>`--prompt` (unverified) | none |
 | Qwen Code | `qwen`, `npm: @qwen-code/qwen-code` | `--yolo` (unverified)<br>`-y` (unverified) | `-p` (unverified) | none |
 | Aider | `aider` | `--yes-always` (unverified) | `--message` (unverified)<br>`-m` (unverified) | none |
+| OpenCode | `opencode`, `npm: opencode-ai` | `--auto` (unverified) | `run` (verified) | [docs](https://opencode.ai/docs/cli/) |
 | Amp | `amp`, `npm: @sourcegraph/amp` | `--dangerously-allow-all` (unverified) | `-x` (unverified) | none |
 
 ## Hook contract

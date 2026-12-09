@@ -4,6 +4,22 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-10
+
+### Added
+
+- **OpenCode support** (locations and formats read in OpenCode's documentation on 2026-12-10, listed in docs/SUPPORTED_AGENTS.md). `scan`, `seal`, `verify` and `watch` now cover `~/.config/opencode/opencode.json(c)`, `opencode.json(c)` and `.opencode/opencode.json(c)` in the project, `AGENTS.md` and sub-agent files in `~/.config/opencode` and `.opencode/agents/`, and plugin files (`plugins/*.js`, `*.ts`), which OpenCode runs as code.
+  - MCP servers in the current format (`mcp.servers.<name>`) and the older one (`mcp.<name>` with `type` local or remote) get every MCP check; the `environment` block counts as the server's environment.
+  - Permissions: an allow-everything rule (`{ action: "*", resource: "*", effect: "allow" }`, or `"permission": "allow"` in the older format) is `perm.prompts-disabled`; allowing every shell command is `perm.shell.allow-all`. Note that OpenCode's documented default already allows most actions without asking.
+  - `plugins` / `plugin` entries in a project config are reported as code the project runs automatically (`hook.project-defined`).
+- **Agent instructions loaded from a web address** (`cfg.instructions.remote`, medium; high for plain `http` or an address the engine rates high). OpenCode's `instructions` list accepts URLs, so whoever controls the address can change what the agent does after you checked it.
+- **OpenCode in the AI CLI checks**: `opencode ... --auto` in install scripts, scripts, plugins and CI jobs is reported like the other permission-bypass flags. The flag is not in OpenCode's documentation; Microsoft's ClickFix report of 8 December 2026 saw an installer start OpenCode this way to copy browser cookies.
+- With detection engine 0.1.21, the hook and `check_command` also flag pasted or proposed commands that start an AI agent unattended together with a download, remove Windows' download warning (`Unblock-File`), load a browser extension from a folder or edit `Secure Preferences`, or start a hidden browser with remote debugging.
+
+### Changed
+
+- The first `verify` after updating reports OpenCode files as added. Run `safetycatch-agent seal` again after reading them.
+
 ## [0.3.0] - 2026-12-09
 
 ### Added

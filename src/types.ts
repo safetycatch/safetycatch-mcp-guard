@@ -14,6 +14,7 @@ export type AgentId =
   | 'gemini-cli'
   | 'codex-cli'
   | 'kiro-cli'
+  | 'opencode'
   | 'other'
   | 'shared'
   | 'project-code';

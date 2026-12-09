@@ -332,6 +332,47 @@ export function checkCodexConfig(file: DiscoveredFile, doc: JsonObject, out: Out
   projectDefined(file, auto, out);
 }
 
+// ------------------------------------------------------------------ OpenCode opencode.json(c)
+
+const WILDCARD_RESOURCE_RE = /^\*{1,2}$/;
+
+/**
+ * OpenCode config (https://opencode.ai/docs/permissions/, read 2026-12-10). Current format: "permissions" is an
+ * ordered list of { action, resource, effect } rules, last match wins. Older format: "permission" is "allow" or a
+ * map of tool -> "allow" | "ask" | "deny" (bash may map command patterns). Also "plugins" / "plugin" (code that
+ * OpenCode loads) and "instructions" (extra instruction files, which may be web addresses).
+ */
+export function checkOpencodeConfig(file: DiscoveredFile, doc: JsonObject, out: Out): void {
+  const rules = getValue(doc, 'permissions');
+  if (Array.isArray(rules)) {
+    for (const rule of rules.slice(0, 500)) {
+      if (!isObject(rule) || getString(rule, 'effect') !== 'allow' || !WILDCARD_RESOURCE_RE.test(getString(rule, 'resource') ?? '')) continue;
+      const action = getString(rule, 'action') ?? '';
+      const shown = `{ action: ${sanitize(action, 30)}, resource: *, effect: allow }`;
+      if (action === '*') out.push({ ruleId: 'perm.prompts-disabled', subject: 'permissions', ...lineFor(file, '"permissions"'), evidence: shown });
+      else if (action === 'shell' || action === 'bash') out.push({ ruleId: 'perm.shell.allow-all', subject: 'permissions', ...lineFor(file, '"permissions"'), evidence: shown });
+    }
+  }
+  const legacy = getValue(doc, 'permission');
+  if (legacy === 'allow') {
+    out.push({ ruleId: 'perm.prompts-disabled', subject: 'permission', ...lineFor(file, '"permission"'), evidence: 'permission: allow' });
+  } else if (isObject(legacy)) {
+    const bash = legacy['bash'];
+    if (bash === 'allow' || (isObject(bash) && (bash['*'] === 'allow' || bash['**'] === 'allow'))) {
+      out.push({ ruleId: 'perm.shell.allow-all', subject: 'permission.bash', ...lineFor(file, '"bash"'), evidence: bash === 'allow' ? 'permission.bash: allow' : 'permission.bash: { "*": allow }' });
+    }
+  }
+  for (const url of getStringArray(doc, 'instructions').slice(0, 50)) {
+    if (!/^https?:\/\//i.test(url) || isLocalUrl(url)) continue;
+    const plain = /^http:\/\//i.test(url);
+    const risk = checkUrl(url);
+    const severity = plain ? 'high' : (risk?.severity === 'high' || risk?.severity === 'critical' ? risk.severity : 'medium');
+    out.push({ ruleId: 'cfg.instructions.remote', subject: 'instructions', ...lineFor(file, url.slice(0, 40)), severity, evidence: evidence(url, 140), ...(plain ? { note: 'The address uses unencrypted http.' } : risk !== null ? { note: `Why: ${risk.reason}.` } : {}) });
+  }
+  const plugins = [...getStringArray(doc, 'plugins'), ...getStringArray(doc, 'plugin')].slice(0, 50);
+  projectDefined(file, plugins.map((p) => `plugin ${p}`), out);
+}
+
 // ------------------------------------------------------------------ VS Code settings.json and Cursor CLI config
 
 export function checkVscodeSettings(file: DiscoveredFile, doc: JsonObject, out: Out): void {

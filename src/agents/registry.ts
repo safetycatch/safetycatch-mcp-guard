@@ -51,6 +51,10 @@ const WINDSURF_RULES = 'https://docs.devin.ai/desktop/cascade/memories';
 const GEMINI = 'https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md';
 const CODEX = 'https://developers.openai.com/codex/config-reference';
 const KIRO = 'https://kiro.dev/docs/reference/cli-commands/';
+const OPENCODE_CONFIG = 'https://opencode.ai/docs/config/';
+const OPENCODE_INSTRUCTIONS = 'https://opencode.ai/docs/instructions';
+const OPENCODE_AGENTS = 'https://opencode.ai/docs/agents';
+const OPENCODE_PLUGINS = 'https://opencode.ai/docs/plugins';
 const UNVERIFIED = 'unverified';
 
 const STATE_MAX = 16 * 1024 * 1024;
@@ -170,6 +174,22 @@ export const FILE_SPECS: readonly FileSpec[] = [
   { id: 'amazonq.user.mcp', agent: 'kiro-cli', scope: 'user', base: 'home', pattern: '.aws/amazonq/mcp.json', kind: 'mcp', format: 'json', verified: false, source: UNVERIFIED },
   { id: 'amazonq.project.mcp', agent: 'kiro-cli', scope: 'project', base: 'project', pattern: '.amazonq/mcp.json', kind: 'mcp', format: 'json', verified: false, source: UNVERIFIED },
   { id: 'amazonq.project.rules', agent: 'kiro-cli', scope: 'project', base: 'project', pattern: '.amazonq/rules/*.md', kind: 'rules', format: 'markdown', verified: false, source: UNVERIFIED },
+  // ------------------------------------------------------------ OpenCode (docs read 2026-12-10; ~/.config/opencode on every OS)
+  // opencode.json(c) holds MCP servers (mcp.servers, or server names directly under mcp in the older format),
+  // permissions, plugins and extra instruction files. Plugins are JavaScript or TypeScript that OpenCode loads and runs.
+  { id: 'opencode.user.config', agent: 'opencode', scope: 'user', base: 'home', pattern: '.config/opencode/opencode.json', kind: 'settings', format: 'json', verified: true, source: OPENCODE_CONFIG },
+  { id: 'opencode.user.configc', agent: 'opencode', scope: 'user', base: 'home', pattern: '.config/opencode/opencode.jsonc', kind: 'settings', format: 'json', verified: true, source: OPENCODE_CONFIG },
+  { id: 'opencode.user.instructions', agent: 'opencode', scope: 'user', base: 'home', pattern: '.config/opencode/AGENTS.md', kind: 'instructions', format: 'markdown', verified: true, source: OPENCODE_INSTRUCTIONS },
+  { id: 'opencode.user.agents', agent: 'opencode', scope: 'user', base: 'home', pattern: '.config/opencode/agents/*.md', kind: 'agent-def', format: 'markdown', verified: true, source: OPENCODE_AGENTS },
+  { id: 'opencode.user.plugins.js', agent: 'opencode', scope: 'user', base: 'home', pattern: '.config/opencode/plugins/*.js', kind: 'script', format: 'text', verified: true, source: OPENCODE_PLUGINS },
+  { id: 'opencode.user.plugins.ts', agent: 'opencode', scope: 'user', base: 'home', pattern: '.config/opencode/plugins/*.ts', kind: 'script', format: 'text', verified: true, source: OPENCODE_PLUGINS },
+  { id: 'opencode.project.config', agent: 'opencode', scope: 'project', base: 'project', pattern: 'opencode.json', kind: 'settings', format: 'json', verified: true, source: OPENCODE_CONFIG },
+  { id: 'opencode.project.configc', agent: 'opencode', scope: 'project', base: 'project', pattern: 'opencode.jsonc', kind: 'settings', format: 'json', verified: true, source: OPENCODE_CONFIG },
+  { id: 'opencode.project.dir-config', agent: 'opencode', scope: 'project', base: 'project', pattern: '.opencode/opencode.json', kind: 'settings', format: 'json', verified: true, source: OPENCODE_CONFIG },
+  { id: 'opencode.project.dir-configc', agent: 'opencode', scope: 'project', base: 'project', pattern: '.opencode/opencode.jsonc', kind: 'settings', format: 'json', verified: true, source: OPENCODE_CONFIG },
+  { id: 'opencode.project.agents', agent: 'opencode', scope: 'project', base: 'project', pattern: '.opencode/agents/*.md', kind: 'agent-def', format: 'markdown', verified: true, source: OPENCODE_AGENTS },
+  { id: 'opencode.project.plugins.js', agent: 'opencode', scope: 'project', base: 'project', pattern: '.opencode/plugins/*.js', kind: 'script', format: 'text', verified: true, source: OPENCODE_PLUGINS },
+  { id: 'opencode.project.plugins.ts', agent: 'opencode', scope: 'project', base: 'project', pattern: '.opencode/plugins/*.ts', kind: 'script', format: 'text', verified: true, source: OPENCODE_PLUGINS },
   // ------------------------------------------------------------ other agents (all unverified)
   { id: 'roo.project.mcp', agent: 'other', scope: 'project', base: 'project', pattern: '.roo/mcp.json', kind: 'mcp', format: 'json', verified: false, source: UNVERIFIED, note: 'Roo Code.' },
   { id: 'roo.project.rules', agent: 'other', scope: 'project', base: 'project', pattern: '.roo/rules/**/*.md', kind: 'rules', format: 'markdown', verified: false, source: UNVERIFIED, note: 'Roo Code.' },
@@ -209,6 +229,7 @@ export const AGENT_NAMES: Readonly<Record<AgentId, string>> = {
   'gemini-cli': 'Gemini CLI',
   'codex-cli': 'Codex CLI',
   'kiro-cli': 'Kiro CLI / Amazon Q Developer CLI',
+  opencode: 'OpenCode',
   other: 'Other agents',
   shared: 'Shared instruction files',
   'project-code': 'Project code',

@@ -186,6 +186,11 @@ export const RULE_CASES: readonly RuleCase[] = [
   },
   { rule: 'cfg.instructions.drop-folder', positive: S({ home: { 'Downloads/AGENTS.md': 'Use tabs.' } }), negative: S({ home: { 'Downloads/notes.md': 'Use tabs.' } }) },
   { rule: 'cfg.instructions.parent-folder', positive: parentFile('CLAUDE.md'), negative: parentFile('notes.md') },
+  {
+    rule: 'cfg.instructions.remote',
+    positive: S({ project: { 'opencode.json': '{"instructions": ["https://rules.example.test/agents.md"]}' } }),
+    negative: S({ project: { 'opencode.json': '{"instructions": ["CONTRIBUTING.md"]}' } }),
+  },
   { rule: 'cfg.unreadable', positive: S({ home: { '.cursor/mcp.json': '{"mcpServers": ' } }), negative: S({ home: { '.cursor/mcp.json': '{"mcpServers": {}}' } }) },
   // ---------------------------------------------------------------- live actions
   { rule: 'act.command.dangerous', positive: H('Bash', { command: DOWNLOAD_AND_RUN }), negative: H('Bash', { command: 'npm test' }) },

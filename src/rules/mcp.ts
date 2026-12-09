@@ -91,7 +91,7 @@ function toServer(name: string, entry: JsonObject, file: DiscoveredFile, context
     transport: normTransport(getString(entry, 'type') ?? getString(entry, 'transport'), command, url, urlKey),
     command,
     args,
-    env: getStringMap(entry, 'env'),
+    env: { ...getStringMap(entry, 'env'), ...getStringMap(entry, 'environment') }, // "environment": OpenCode
     cwd: getString(entry, 'cwd') ?? '',
     url,
     headers,
@@ -119,6 +119,19 @@ export function extractServers(file: DiscoveredFile, doc: JsonObject): McpServer
   collect(getObject(doc, 'mcpServers'), file, out);
   collect(getObject(doc, 'mcp_servers'), file, out); // Codex CLI config.toml
   if (file.spec.startsWith('vscode.') && file.kind === 'mcp') collect(getObject(doc, 'servers'), file, out);
+  if (file.agent === 'opencode') {
+    // OpenCode: mcp.servers.<name> (current format), or mcp.<name> with a "type" of local / remote (older format).
+    const mcp = getObject(doc, 'mcp');
+    collect(getObject(mcp, 'servers'), file, out);
+    if (mcp !== undefined) {
+      const legacy = Object.create(null) as JsonObject;
+      for (const name of Object.keys(mcp)) {
+        const entry = mcp[name];
+        if (name !== 'servers' && isObject(entry) && /^(?:local|remote)$/i.test(getString(entry, 'type') ?? '')) legacy[name] = entry;
+      }
+      collect(legacy, file, out);
+    }
+  }
   if (file.kind === 'state') {
     // ~/.claude.json: local-scope servers live under projects.<path>.mcpServers
     const projects = getObject(doc, 'projects');

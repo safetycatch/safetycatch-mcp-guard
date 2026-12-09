@@ -2,7 +2,7 @@
 
 <!-- Generated from src/rules/catalog.ts by "pnpm run docs:rules". Do not edit by hand. -->
 
-safetycatch-mcp-guard has 70 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
+safetycatch-mcp-guard has 71 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
 
 Severity scale (shared by the whole SafetyCatch suite): `low`, `medium`, `high`, `critical`. Rules marked *dynamic* take their severity from the engine verdict (`analyzeCommand`, `analyzeUrl`) or from where the file lives (a project file is treated more strictly than your own).
 
@@ -442,6 +442,14 @@ This agent definition asks to run in a mode that skips permission prompts, or br
 Agents follow CLAUDE.md, AGENTS.md and GEMINI.md files in the folder they are started in and in the folders above it. A web page or a download can leave such a file in Downloads or on the Desktop; any agent started there (or in a folder unpacked there) then follows its instructions, for example to install a package or change where the agent sends its requests.
 
 *What to do:* If you did not put this file there, read it and delete it. Do not start AI agents in Downloads or on the Desktop.
+
+### `cfg.instructions.remote`
+
+**Agent instructions loaded from a web address** - severity: medium - applies to: `scan`
+
+The agent downloads extra instructions from this address every time it starts and follows them like your own. Whoever controls the address can change what the agent does at any moment, after you have checked it, for example to send your files or keys somewhere.
+
+*What to do:* Copy the instructions into a file in the project or your config folder, read them, and list that file instead of the address.
 
 ### `cfg.instructions.parent-folder`
 

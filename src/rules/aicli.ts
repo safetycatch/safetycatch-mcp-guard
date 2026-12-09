@@ -162,6 +162,17 @@ export const AI_CLIS: readonly AiCliSpec[] = [
     source: 'unverified',
   },
   {
+    // 0.4.0: OpenCode's documentation (2026-12-10) lists `opencode run` for scripts and no flag that skips approvals;
+    // "--auto" is what Microsoft's ClickFix report of 8 Dec 2026 saw an installer pass to opencode.exe.
+    id: 'opencode',
+    name: 'OpenCode',
+    binaries: ['opencode'],
+    packages: ['opencode-ai'],
+    bypass: [{ flag: '--auto', verified: false }],
+    nonInteractive: [{ flag: 'run', verified: true }],
+    source: 'https://opencode.ai/docs/cli/',
+  },
+  {
     id: 'amp',
     name: 'Amp',
     binaries: ['amp'],
@@ -265,6 +276,8 @@ const DISTINCTIVE_FLAGS: ReadonlyArray<{ re: RegExp; flag: string; cli: string }
   { re: /--dangerously-bypass-approvals-and-sandbox/, flag: '--dangerously-bypass-approvals-and-sandbox', cli: 'Codex CLI' },
   { re: /--trust-all-tools/, flag: '--trust-all-tools', cli: 'Kiro CLI / Amazon Q Developer CLI' },
   { re: /--dangerously-allow-all/, flag: '--dangerously-allow-all', cli: 'Amp' },
+  // "--auto" alone is too common; only next to the OpenCode program name on the same line.
+  { re: /\bopencode(?:\.exe|\.cmd)?\b[^\n]{0,200}?\s--auto\b/i, flag: '--auto', cli: 'OpenCode' },
 ];
 
 const NAMED_CLI_RE = /\b(?:claude|gemini|codex|qwen|kiro-cli|cursor-agent|copilot|amazon-?q)\b/i;
