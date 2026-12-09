@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem in the agent guard (privately)
+    url: https://github.com/safetycatch/safetycatch-mcp-guard/security/advisories/new
+    about: A way to get around the tool, make it leak data or run something. Please do not open a public issue for these.
+  - name: SafetyCatch website
+    url: https://safetycatch.github.io/safetycatch/
+    about: What each tool does and how to start using it.

@@ -1,0 +1,51 @@
+name: Missed scam or false alarm
+description: The agent guard did not warn about something harmful, or warned about something harmless.
+labels: [detection]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. **Defang** everything you paste so nobody can click or run it by accident:
+        write `hxxps://bad[.]example/login` instead of a working link, and put commands in a code block.
+        Never paste a real password, one-time code, card number or a file that contains malware.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What went wrong
+      options:
+        - It missed something harmful
+        - It warned about something harmless
+        - The warning was right but the explanation was wrong or unclear
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: The message, link, page or command (defanged)
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What the tool said
+      description: The risk level and the reasons it showed, or "nothing".
+    validations:
+      required: true
+  - type: input
+    id: language
+    attributes:
+      label: Language and country of the sample
+      placeholder: for example "Spanish, Mexico"
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `safetycatch-agent --version`
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: I removed names, phone numbers, account numbers, codes and anything else that identifies me or someone else.
+          required: true

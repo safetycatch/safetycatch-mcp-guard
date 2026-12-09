@@ -1,0 +1,40 @@
+name: Something does not work
+description: The agent guard crashes, shows an error or does not do what its README says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for taking the time. If the tool missed a scam or warned about something harmless, use "Missed scam or false alarm" instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. Copy any error message.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it again
+      placeholder: |
+        1. ...
+        2. ...
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `safetycatch-agent --version`
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      description: AI agent and version (for example Claude Code 2.x), operating system, Node.js version
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: I removed names, phone numbers, account numbers, codes and anything else that identifies me or someone else.
+          required: true

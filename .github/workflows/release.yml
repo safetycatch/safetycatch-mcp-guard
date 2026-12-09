@@ -18,6 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # to create the release and attach the files
+      id-token: write # to sign the build provenance (Sigstore, keyless)
+      attestations: write # to store that signed record with this repository
     steps:
       # The tool uses the engine as "link:../safetycatch-engine" (bundled into dist/
       # by the build), so both repositories are checked out side by side.
@@ -72,7 +74,7 @@ jobs:
           {
             echo "Test version. Needs [Node.js](https://nodejs.org/) 22.18 or newer on Windows, macOS or Linux."
             echo
-            echo "**Install** (one command, in a terminal or PowerShell):"
+            echo "**Install** (one command; on Windows use Command Prompt, because PowerShell's default settings block npm's start-up files):"
             echo
             echo '```'
             echo "npm install -g https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${file}"
@@ -85,7 +87,16 @@ jobs:
             echo '```'
             cat SHA256SUMS.txt
             echo '```'
+            echo
+            echo "**Check the download** (optional, needs the [GitHub CLI](https://cli.github.com/)): \`gh attestation verify ${file} -R ${GITHUB_REPOSITORY}\` confirms it was built by this repository's release workflow from commit ${GITHUB_SHA}."
           } > RELEASE_NOTES.md
+      # A signed record of which workflow, at which commit, built the files ("build
+      # provenance", SLSA). Anyone can check a download against it with
+      #   gh attestation verify <file> -R <this repository>
+      - name: Sign build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: safetycatch-mcp-guard/release/*.tgz
       - name: Create the release
         working-directory: safetycatch-mcp-guard
         env:
