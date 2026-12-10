@@ -4,11 +4,12 @@
 // Command-line interface. `main` takes its inputs and outputs as parameters
 // so tests can run every command in-process.
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { loadEngine } from './engine.ts';
 import { compareLevels } from './levels.ts';
 import { discover, displayPath, type LocationOptions, type Locations, resolveLocations } from './agents/discover.ts';
+import { applyIgnore, IGNORE_FILE, type IgnoreLoad, readIgnore } from './ignore.ts';
 import { hookConfig, hookNeedsEngine, runClaudePreToolUse } from './hook/claude.ts';
 import { runMcpServer } from './mcp/server.ts';
 import { MSG } from './messages.ts';
@@ -50,8 +51,8 @@ interface Parsed {
   values: Map<string, string>;
 }
 
-const VALUE_OPTIONS = new Set(['--home', '--project', '--sarif', '--seal-file', '--probe-timeout', '--expect-digest', '--interval', '--on-high', '--on-medium', '--max-ticks']);
-const FLAG_OPTIONS = new Set(['--json', '--no-home', '--no-project', '--deps', '--no-code', '--verbose', '--probe', '--yes', '--fail-open', '--compat', '--help', '-h', '--version', '-V']);
+const VALUE_OPTIONS = new Set(['--home', '--project', '--sarif', '--seal-file', '--probe-timeout', '--expect-digest', '--interval', '--on-high', '--on-medium', '--max-ticks', '--ignore-file']);
+const FLAG_OPTIONS = new Set(['--json', '--no-home', '--no-project', '--deps', '--no-code', '--verbose', '--no-ignore', '--probe', '--yes', '--fail-open', '--compat', '--help', '-h', '--version', '-V']);
 
 function parseArgs(argv: readonly string[]): Parsed {
   const parsed: Parsed = { positional: [], flags: new Set(), values: new Map() };
@@ -116,11 +117,41 @@ function worst(findings: readonly { severity: RiskLevel }[]): RiskLevel {
 
 // ------------------------------------------------------------------ scan
 
+/**
+ * Ignore entries for a scan: your own ~/.safetycatch/agent-ignore.json (unless --no-ignore), plus the file named with
+ * --ignore-file. A project's own ignore file is never read on its own: a cloned repository must not hide its findings.
+ */
+function loadIgnores(parsed: Parsed, io: Io, loc: Locations): IgnoreLoad {
+  const load: IgnoreLoad = { entries: [], problems: [] };
+  const add = (part: IgnoreLoad): void => {
+    load.entries.push(...part.entries);
+    load.problems.push(...part.problems);
+  };
+  const named = parsed.values.get('--ignore-file');
+  const namedAbs = named !== undefined ? resolve(io.cwd, named) : undefined;
+  if (namedAbs !== undefined) {
+    if (!existsSync(namedAbs)) throw new UsageError(MSG.ignoreFileMissing(sanitize(named ?? '', 120)));
+    add(readIgnore(namedAbs, sanitize(named ?? '', 120)));
+  }
+  if (loc.home !== null && !parsed.flags.has('--no-ignore')) {
+    const userFile = join(loc.home, IGNORE_FILE);
+    if (userFile !== namedAbs) add(readIgnore(userFile, displayPath(userFile, loc)));
+  }
+  if (loc.project !== null) {
+    const projectFile = join(loc.project, IGNORE_FILE);
+    const isUserFile = loc.home !== null && projectFile === join(loc.home, IGNORE_FILE);
+    if (projectFile !== namedAbs && !isUserFile && existsSync(projectFile)) load.problems.push(MSG.noteProjectIgnoreNotApplied(displayPath(projectFile, loc)));
+  }
+  return load;
+}
+
 function cmdScan(parsed: Parsed, io: Io): number {
   const sarifPath = parsed.values.get('--sarif');
   const json = parsed.flags.has('--json');
   if (json && sarifPath === '-') throw new UsageError(MSG.jsonAndSarifStdout);
-  const result = scan({ ...locationOptions(parsed, io), includeCode: !parsed.flags.has('--no-code'), deps: parsed.flags.has('--deps') });
+  const options = locationOptions(parsed, io);
+  const raw = scan({ ...options, includeCode: !parsed.flags.has('--no-code'), deps: parsed.flags.has('--deps') });
+  const result = applyIgnore(raw, loadIgnores(parsed, io, resolveLocations(options)), new Date().toISOString().slice(0, 10));
   if (sarifPath !== undefined) {
     const text = `${JSON.stringify(scanSarif(result), null, 2)}\n`;
     if (sarifPath === '-') io.stdout(text);

@@ -10,7 +10,7 @@ import { MSG } from './messages.ts';
 import { INFO_URL, PRODUCT_NAME, VERSION } from './product.ts';
 import { RULES } from './rules/catalog.ts';
 import type { Change } from './seal.ts';
-import type { AgentFinding, RiskLevel, ScanResult } from './types.ts';
+import type { AcceptedFinding, AgentFinding, RiskLevel, ScanResult } from './types.ts';
 import { plural } from './util/text.ts';
 
 const LABEL: Readonly<Record<RiskLevel, string>> = { safe: 'SAFE', low: 'LOW', medium: 'MEDIUM', high: 'HIGH', critical: 'CRITICAL' };
@@ -57,12 +57,21 @@ export function scanText(result: ScanResult, verbose = false): string {
   if (result.files.length === 0) out.push(MSG.noFiles, '');
   if (result.findings.length === 0) out.push(MSG.nothingFound, '');
   for (const f of result.findings) out.push(findingText(f), '');
+  const accepted = result.accepted ?? [];
+  if (verbose && accepted.length > 0) {
+    out.push(`${MSG.acceptedHeader}:`, '');
+    for (const f of accepted) out.push(findingText(f), `  ${MSG.labelAccepted}: ${wrap(acceptedLine(f), 92, '        ')}`, '');
+  }
   out.push(summaryLine(result));
   if (result.notes.length > 0) {
     out.push(`${MSG.notes}:`);
     for (const note of result.notes) out.push(`  - ${note}`);
   }
   return `${out.join('\n')}\n`;
+}
+
+function acceptedLine(f: AcceptedFinding): string {
+  return `${f.acceptedReason} (${f.acceptedIn}${f.acceptedUntil !== undefined ? `, until ${f.acceptedUntil}` : ''})`;
 }
 
 /** JSON view of a scan: no absolute paths and no file contents. */
@@ -75,6 +84,7 @@ export function scanJson(result: ScanResult): Record<string, unknown> {
     project: result.project,
     summary: result.summary,
     findings: result.findings,
+    accepted: result.accepted ?? [],
     files: result.files.map((f) => ({ path: f.display, agent: f.agent, scope: f.scope, kind: f.kind, size: f.size, sha256: f.sha256, verified: f.verified, ...(f.problem !== undefined ? { problem: f.problem } : {}) })),
     servers: result.servers.map((s) => ({ name: s.name, agent: s.agent, scope: s.scope, file: s.file, transport: s.transport, disabled: s.disabled, ...(s.context !== undefined ? { context: s.context } : {}) })),
     notes: result.notes,
@@ -106,7 +116,7 @@ export function scanSarif(result: ScanResult): Record<string, unknown> {
       properties: { 'security-severity': SECURITY_SEVERITY[r.severity], tags: ['security', r.category] },
     };
   });
-  const results = result.findings.map((f) => {
+  const toResult = (f: AgentFinding | AcceptedFinding): Record<string, unknown> => {
     const index = ruleIndex.get(f.ruleId);
     const message = `${f.title}${f.subject !== undefined ? ` (${f.subject})` : ''}. ${f.detail}${f.evidence !== undefined ? ` Seen: ${f.evidence}.` : ''} Fix: ${f.fix}`;
     return {
@@ -117,8 +127,10 @@ export function scanSarif(result: ScanResult): Record<string, unknown> {
       locations: [{ physicalLocation: { artifactLocation: sarifUri(f.file), ...(f.line !== undefined ? { region: { startLine: f.line } } : {}) } }],
       partialFingerprints: { 'safetycatch/v1': `${f.ruleId}:${f.file}:${f.subject ?? ''}` },
       properties: { severity: f.severity, agent: f.agent, scope: f.scope },
+      ...('acceptedReason' in f ? { suppressions: [{ kind: 'external', status: 'accepted', justification: acceptedLine(f) }] } : {}),
     };
-  });
+  };
+  const results = [...result.findings.map(toResult), ...(result.accepted ?? []).map(toResult)];
   return {
     $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
     version: '2.1.0',

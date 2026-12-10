@@ -150,4 +150,13 @@ export interface ScanResult {
   summary: ScanSummary;
   /** Things the scan could not do; shown so "no findings" is never read as "safe". */
   notes: string[];
+  /** Findings accepted in an ignore file: listed, but not counted in the summary. */
+  accepted?: AcceptedFinding[];
+}
+
+/** A finding someone accepted in an ignore file, with their reason. */
+export interface AcceptedFinding extends AgentFinding {
+  acceptedReason: string;
+  acceptedUntil?: string;
+  acceptedIn: string;
 }

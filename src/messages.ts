@@ -36,7 +36,10 @@ scan options
   --sarif <file>          Also write a SARIF 2.1.0 report to <file> ("-" for standard output).
   --deps                  Also check install scripts of packages in node_modules.
   --no-code               Skip package.json, scripts and CI workflows.
-  --verbose               List every file that was found.
+  --verbose               List every file that was found, and every accepted finding.
+  --ignore-file <path>    Also apply this ignore file (accepted findings). A project's own
+                          .safetycatch/agent-ignore.json is applied only when named here.
+  --no-ignore             Do not apply ~/.safetycatch/agent-ignore.json.
 
 seal / verify options
   --seal-file <path>      Seal location (default: <home>/.safetycatch/agent-seal.json, or
@@ -82,6 +85,10 @@ Environment
   // ---------------------------------------------------------------- scan notes and "could not check" reasons
   noteDepsChecked: (n: number): string => `Checked install scripts of ${n} installed package(s) in node_modules.`,
   noteNoComparison: 'User-level files were not scanned, so project MCP servers could not be compared with your own configuration.',
+  noteProjectIgnoreNotApplied: (display: string) => `${display} was not applied: a project's own ignore file is used only when you name it with --ignore-file, so a cloned repository cannot hide its own findings.`,
+  ignoreFileMissing: (path: string) => `Ignore file not found: ${path}`,
+  acceptedHeader: 'Accepted findings (not counted)',
+  labelAccepted: 'Accepted',
   noteNoHome: 'User-level agent files were skipped (--no-home).',
   noteNoProject: 'No project folder was scanned.',
   noteStaticLimit: 'Static checks cannot prove that an MCP server, skill or hook is safe. They only catch known warning signs.',

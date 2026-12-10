@@ -29,13 +29,13 @@ It is part of the [SafetyCatch](../README.md) suite and uses the shared [safetyc
 You need [Node.js](https://nodejs.org/) 22.18 or newer. Install it with one command (the line for the newest version is always on the [latest release](https://github.com/safetycatch/safetycatch-mcp-guard/releases/latest)):
 
 ```bash
-npm install -g https://github.com/safetycatch/safetycatch-mcp-guard/releases/download/v0.5.0/safetycatch-mcp-guard-0.5.0.tgz
+npm install -g https://github.com/safetycatch/safetycatch-mcp-guard/releases/download/v0.6.0/safetycatch-mcp-guard-0.6.0.tgz
 safetycatch-agent help
 ```
 
 On Windows, type this in Command Prompt. If PowerShell answers "running scripts is disabled on this system", PowerShell blocks the small launcher files npm adds, Command Prompt does not.
 
-To check that the file you downloaded was built by this repository's release workflow from the tagged source (optional, needs the [GitHub CLI](https://cli.github.com/)): `gh attestation verify safetycatch-mcp-guard-0.5.0.tgz -R safetycatch/safetycatch-mcp-guard`.
+To check that the file you downloaded was built by this repository's release workflow from the tagged source (optional, needs the [GitHub CLI](https://cli.github.com/)): `gh attestation verify safetycatch-mcp-guard-0.6.0.tgz -R safetycatch/safetycatch-mcp-guard`.
 
 To remove it: first take the hook out of your Claude Code settings (it is set to block every tool call if the program is missing), then `npm uninstall -g safetycatch-mcp-guard`. To update, run the install line of the newer release; the hook keeps working because the program stays in the same place.
 
@@ -84,7 +84,7 @@ safetycatch-agent verify        # 3. later (or from a scheduled task): what chan
 
 | Command | What it does |
 |---|---|
-| `safetycatch-agent scan [--project <dir>] [--home <dir>] [--json] [--sarif <file>]` | Find agent files and report risks. `--deps` also checks install scripts of packages in `node_modules`; `--no-code` skips package.json, scripts and CI workflows; `--no-home` / `--no-project` limit the scope; `--verbose` lists every file. |
+| `safetycatch-agent scan [--project <dir>] [--home <dir>] [--json] [--sarif <file>]` | Find agent files and report risks. `--deps` also checks install scripts of packages in `node_modules`; `--no-code` skips package.json, scripts and CI workflows; `--no-home` / `--no-project` limit the scope; `--verbose` lists every file and every accepted finding; `--ignore-file <path>` / `--no-ignore` control accepted findings ([see below](#accepting-a-finding)). |
 | `safetycatch-agent seal [--project <dir>] [--probe]` | Write the seal: SHA-256 of every discovered file and a fingerprint of every MCP server definition. Without `--project` it covers your user-level files and is stored in `<home>/.safetycatch/agent-seal.json`; with `--project` it covers that project and is stored in `<project>/.safetycatch/agent-seal.json` (commit it, verify it in CI). |
 | `safetycatch-agent verify [--project <dir>] [--probe] [--expect-digest <hex>]` | Compare the present state with the seal. |
 | `safetycatch-agent watch [--interval <sec>]` | Keep checking; print an alert and re-scan a file when it changes. |
@@ -119,6 +119,26 @@ safetycatch-agent seal --project .                 # once, then commit .safetyca
 safetycatch-agent verify --project . || exit 1     # in CI / pre-commit: fails when agent files changed
 safetycatch-agent scan --project . --no-home --sarif agent.sarif   # upload to code scanning
 ```
+
+### Accepting a finding
+
+When you have looked at a finding and decided it is fine, write it down in an ignore file with your reason. The scan and its exit code then react only to new findings:
+
+```jsonc
+// .safetycatch/agent-ignore.json
+{
+  "ignore": [
+    { "rule": "mcp.runner.unpinned", "file": "./.mcp.json", "subject": "notes", "reason": "Version pinned in our lockfile", "expires": "2027-03-31" },
+    { "rule": "perm.auto-mode", "reason": "Accept-edits is our team default" }
+  ]
+}
+```
+
+- `rule` is a rule id, or a prefix ending in `*` (`mcp.runner.*`). `file` (the path as the scan prints it; `*` matches within a folder, `**` across folders) and `subject` narrow the match. `reason` is required. After the `expires` date the entry stops applying, and the scan says so.
+- **Your own** `~/.safetycatch/agent-ignore.json` applies automatically (`--no-ignore` turns that off).
+- **A project's** `.safetycatch/agent-ignore.json` applies **only when you name it** with `--ignore-file`, for example in your own CI. A repository you just cloned must not be able to hide its own findings. When a project has one that was not applied, the scan says so.
+- **Critical findings are never accepted.** Accepted findings are not counted, but they stay visible: `--verbose` lists them, JSON has an `accepted` list, and SARIF reports them as results with a suppression and your reason. Entries that no longer match anything are pointed out.
+- The live-action hook does not read ignore files.
 
 ## What the findings mean
 

@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-10
+
+### Added
+
+- **Accepted findings (ignore file).** A finding you have reviewed can be accepted in `.safetycatch/agent-ignore.json`, with a required reason and an optional expiry date, so `scan` can gate CI on new findings only (the same idea as the ignore files of Semgrep or Trivy). An entry matches a rule id or prefix, and optionally a file pattern and a subject. See "Accepting a finding" in the README.
+  - Your own `~/.safetycatch/agent-ignore.json` applies automatically; `--no-ignore` turns it off.
+  - A project's ignore file applies only when named with `--ignore-file`, so a cloned repository cannot hide its own findings. The scan notes a project ignore file that was not applied.
+  - Critical findings are never accepted. Expired entries, entries that match nothing and malformed files are reported in the notes.
+  - Accepted findings stay visible: `--verbose` lists them, JSON has an `accepted` list, and SARIF reports them as results with an external suppression and your reason.
+  - The live-action hook does not read ignore files.
+
 ## [0.5.0] - 2026-12-10
 
 ### Added
