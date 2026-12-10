@@ -21,6 +21,9 @@ Commands
   verify                  Compare the current state with the seal and say what changed.
   watch                   Keep watching the files and alert when one changes.
   hook claude-pretooluse  Claude Code PreToolUse hook: reads the hook JSON from standard input.
+  hook claude-sessionstart  Claude Code SessionStart hook: reports changes and serious findings when a session starts.
+  hook claude-configchange  Claude Code ConfigChange hook: keeps the old settings when a change adds a high or
+                          critical finding (--block-at critical: only critical).
   hook print-config       Print the settings snippet that enables the hook (nothing is written).
   mcp                     Run a small MCP server (stdio) with check_url, check_command, check_text_for_secrets.
   rules                   List all rules.

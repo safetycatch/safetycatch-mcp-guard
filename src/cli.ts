@@ -11,6 +11,7 @@ import { compareLevels } from './levels.ts';
 import { discover, displayPath, type LocationOptions, type Locations, resolveLocations } from './agents/discover.ts';
 import { applyIgnore, IGNORE_FILE, type IgnoreLoad, readIgnore } from './ignore.ts';
 import { hookConfig, hookNeedsEngine, runClaudePreToolUse } from './hook/claude.ts';
+import { runClaudeConfigChange, runClaudeSessionStart } from './hook/session.ts';
 import { runMcpServer } from './mcp/server.ts';
 import { MSG } from './messages.ts';
 import { CLI_NAME, EXIT, PRODUCT_NAME, VERSION } from './product.ts';
@@ -51,7 +52,7 @@ interface Parsed {
   values: Map<string, string>;
 }
 
-const VALUE_OPTIONS = new Set(['--home', '--project', '--sarif', '--seal-file', '--probe-timeout', '--expect-digest', '--interval', '--on-high', '--on-medium', '--max-ticks', '--ignore-file']);
+const VALUE_OPTIONS = new Set(['--home', '--project', '--sarif', '--seal-file', '--probe-timeout', '--expect-digest', '--interval', '--on-high', '--on-medium', '--max-ticks', '--ignore-file', '--block-at']);
 const FLAG_OPTIONS = new Set(['--json', '--no-home', '--no-project', '--deps', '--no-code', '--verbose', '--no-ignore', '--probe', '--yes', '--fail-open', '--compat', '--help', '-h', '--version', '-V']);
 
 function parseArgs(argv: readonly string[]): Parsed {
@@ -348,9 +349,23 @@ async function cmdHook(parsed: Parsed, io: Io): Promise<number> {
   const sub = parsed.positional[1];
   if (sub === 'print-config') {
     const script = io.scriptPath.replace(/\\/g, '/');
-    const command = /\.(?:mjs|js|ts)$/.test(script) ? `node "${script}" hook claude-pretooluse` : `${CLI_NAME} hook claude-pretooluse`;
+    const base = /\.(?:mjs|js|ts)$/.test(script) ? `node "${script}"` : CLI_NAME;
     io.stderr(`${MSG.hookConfigIntro}\n`);
-    io.stdout(`${JSON.stringify(hookConfig(command, parsed.flags.has('--compat')), null, 2)}\n`);
+    io.stdout(`${JSON.stringify(hookConfig(base, parsed.flags.has('--compat')), null, 2)}\n`);
+    return EXIT.ok;
+  }
+  if (sub === 'claude-sessionstart' || sub === 'claude-configchange') {
+    // These two fail open: an error of ours must not stop a session or a settings reload.
+    let text = '';
+    try {
+      text = await io.readStdin();
+    } catch {
+      return EXIT.ok;
+    }
+    await loadEngine();
+    const options = { env: io.env, cwd: io.cwd, blockAt: oneOf(parsed, '--block-at', ['high', 'critical'] as const, 'high') };
+    const outcome = sub === 'claude-sessionstart' ? runClaudeSessionStart(text, options) : runClaudeConfigChange(text, options);
+    if (outcome.stdout !== '') io.stdout(outcome.stdout);
     return EXIT.ok;
   }
   if (sub !== 'claude-pretooluse') throw new UsageError(MSG.unknownCommand(`hook ${sanitize(sub ?? '', 40)}`));

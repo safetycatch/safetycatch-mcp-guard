@@ -503,7 +503,12 @@ describe('hook: command line', () => {
     assert.equal(typeof handler['timeout'], 'number');
     const compat = JSON.parse((await runCli(['hook', 'print-config', '--compat'])).stdout) as typeof cfg;
     assert.equal('onFailure' in (compat.hooks.PreToolUse[0]?.hooks[0] ?? {}), false);
-    assert.deepEqual(hookConfig('x', true), compat.hooks.PreToolUse[0] === undefined ? {} : { hooks: { PreToolUse: [{ matcher: cfg.hooks.PreToolUse[0]?.matcher, hooks: [{ type: 'command', command: 'x', timeout: 15 }] }, { matcher: 'mcp__.*', hooks: [{ type: 'command', command: 'x', timeout: 15 }] }] } });
+    const plain = hookConfig('x', true) as { hooks: Record<string, Array<{ matcher?: string; hooks: Array<Record<string, unknown>> }>> };
+    assert.deepEqual(plain.hooks['PreToolUse'], [{ matcher: cfg.hooks.PreToolUse[0]?.matcher, hooks: [{ type: 'command', command: 'x hook claude-pretooluse', timeout: 15 }] }, { matcher: 'mcp__.*', hooks: [{ type: 'command', command: 'x hook claude-pretooluse', timeout: 15 }] }]);
+    // 0.7.0: the session-start report and the settings-reload guard come with it; both fail open (no onFailure).
+    assert.deepEqual(plain.hooks['SessionStart'], [{ hooks: [{ type: 'command', command: 'x hook claude-sessionstart', timeout: 30 }] }]);
+    assert.deepEqual(plain.hooks['ConfigChange'], [{ matcher: 'user_settings|project_settings|local_settings|skills', hooks: [{ type: 'command', command: 'x hook claude-configchange', timeout: 30 }] }]);
+    assert.equal('onFailure' in ((hookConfig('x') as typeof plain).hooks['ConfigChange']?.[0]?.hooks[0] ?? {}), false);
   });
 
   test('an unknown hook sub-command is a usage error', async () => {

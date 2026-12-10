@@ -29,13 +29,13 @@ It is part of the [SafetyCatch](../README.md) suite and uses the shared [safetyc
 You need [Node.js](https://nodejs.org/) 22.18 or newer. Install it with one command (the line for the newest version is always on the [latest release](https://github.com/safetycatch/safetycatch-mcp-guard/releases/latest)):
 
 ```bash
-npm install -g https://github.com/safetycatch/safetycatch-mcp-guard/releases/download/v0.6.0/safetycatch-mcp-guard-0.6.0.tgz
+npm install -g https://github.com/safetycatch/safetycatch-mcp-guard/releases/download/v0.7.0/safetycatch-mcp-guard-0.7.0.tgz
 safetycatch-agent help
 ```
 
 On Windows, type this in Command Prompt. If PowerShell answers "running scripts is disabled on this system", PowerShell blocks the small launcher files npm adds, Command Prompt does not.
 
-To check that the file you downloaded was built by this repository's release workflow from the tagged source (optional, needs the [GitHub CLI](https://cli.github.com/)): `gh attestation verify safetycatch-mcp-guard-0.6.0.tgz -R safetycatch/safetycatch-mcp-guard`.
+To check that the file you downloaded was built by this repository's release workflow from the tagged source (optional, needs the [GitHub CLI](https://cli.github.com/)): `gh attestation verify safetycatch-mcp-guard-0.7.0.tgz -R safetycatch/safetycatch-mcp-guard`.
 
 To remove it: first take the hook out of your Claude Code settings (it is set to block every tool call if the program is missing), then `npm uninstall -g safetycatch-mcp-guard`. To update, run the install line of the newer release; the hook keeps working because the program stays in the same place.
 
@@ -89,7 +89,8 @@ safetycatch-agent verify        # 3. later (or from a scheduled task): what chan
 | `safetycatch-agent verify [--project <dir>] [--probe] [--expect-digest <hex>]` | Compare the present state with the seal. |
 | `safetycatch-agent watch [--interval <sec>]` | Keep checking; print an alert and re-scan a file when it changes. |
 | `safetycatch-agent hook claude-pretooluse` | The Claude Code hook (reads the hook JSON from standard input). See [docs/HOOKS.md](docs/HOOKS.md). |
-| `safetycatch-agent hook print-config` | Print the settings snippet for the hook. Nothing is written for you. |
+| `safetycatch-agent hook claude-sessionstart` / `hook claude-configchange` | Optional Claude Code hooks: at session start, report blocked reloads, changes since your seal and serious findings in the project; during a session, keep the old settings when a change to settings or skills brings in a high or critical finding or removes the action check. See [docs/HOOKS.md](docs/HOOKS.md#session-start-and-settings-changes). |
+| `safetycatch-agent hook print-config` | Print the settings snippet for all three hooks. Nothing is written for you. |
 | `safetycatch-agent mcp` | A small MCP server (stdio) with `check_url`, `check_command` and `check_text_for_secrets`, so an agent can ask before it acts. |
 | `safetycatch-agent rules [--json]` | List all rules. |
 
@@ -165,7 +166,7 @@ Which files and flags are known, and which of them were verified against vendor 
 - Everything runs on your computer. Nothing is uploaded, there is no telemetry and no account.
 - Output shows paths relative to your home folder (`~/...`) or the project (`./...`), never file contents. Secrets are always redacted; values of environment variables are never printed.
 - The seal contains hashes, file sizes, server names and a redacted command line per server. It contains no file contents and no secrets.
-- The only files written are the seal (`seal`), a SARIF report when you ask for one (`--sarif`), and nothing else. Your agent settings are never modified; `hook print-config` only prints.
+- The only files written are the seal (`seal`), a SARIF report when you ask for one (`--sarif`) and, when you install the optional SessionStart and ConfigChange hooks, two small state files in `~/.safetycatch/` (`agent-session-baseline.json`: rule ids and subjects of serious findings per agent file; `agent-blocked-reloads.json`: blocked reloads until the next session start). Your agent settings are never modified; `hook print-config` only prints.
 
 ## Network use
 
@@ -201,7 +202,7 @@ pnpm test             # node --test on the TypeScript sources
 pnpm run docs         # regenerate docs/RULES.md and docs/SUPPORTED_AGENTS.md
 ```
 
-The test suite has 799 tests (2026-12-10): parser robustness, one generated discovery test per known file location, a positive and a negative case for each of the 74 rules, seal / verify round trips including a rug-pull simulation against a fake MCP server, the hook protocol (allow, block, malformed input, fail closed), the MCP handshake in both protocol eras, SARIF shape, and hostile-input and timing cases. All fixtures are synthetic and live in temporary folders; tests never read or change real agent configuration.
+The test suite has 826 tests (2026-12-10): parser robustness, one generated discovery test per known file location, a positive and a negative case for each of the 74 rules, seal / verify round trips including a rug-pull simulation against a fake MCP server, the hook protocol (allow, block, malformed input, fail closed), the MCP handshake in both protocol eras, SARIF shape, and hostile-input and timing cases. All fixtures are synthetic and live in temporary folders; tests never read or change real agent configuration.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), [THREAT_MODEL.md](THREAT_MODEL.md), [ROADMAP.md](ROADMAP.md), [SECURITY.md](SECURITY.md), [CHANGELOG.md](CHANGELOG.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

@@ -30,10 +30,21 @@ The snippet looks like this (the command is the path of the script that printed 
         "matcher": "mcp__.*",
         "hooks": [{ "type": "command", "command": "node \"/path/to/dist/safetycatch-agent.mjs\" hook claude-pretooluse", "timeout": 15, "onFailure": "block" }]
       }
+    ],
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "node \"/path/to/dist/safetycatch-agent.mjs\" hook claude-sessionstart", "timeout": 30 }] }
+    ],
+    "ConfigChange": [
+      {
+        "matcher": "user_settings|project_settings|local_settings|skills",
+        "hooks": [{ "type": "command", "command": "node \"/path/to/dist/safetycatch-agent.mjs\" hook claude-configchange", "timeout": 30 }]
+      }
     ]
   }
 }
 ```
+
+The `SessionStart` and `ConfigChange` entries (0.7.0) are optional; leave them out if you only want the action checks. They are described [below](#session-start-and-settings-changes).
 
 `"onFailure": "block"` is documented for hooks that time out: by default a timed-out PreToolUse hook does **not** block the call, with this field it does. If your Claude Code version reports the field as unknown, use `safetycatch-agent hook print-config --compat`, which leaves it out. The hook itself needs no help for its own errors: it exits with code 2, which always blocks.
 
@@ -100,6 +111,28 @@ Because "any other code" lets the call through, every failure path of this hook 
 
 "Could not check" is never reported as "safe": the message says that the check failed and how to change the behaviour.
 
+## Session start and settings changes
+
+Two more hooks (0.7.0), built on the formats in the [Claude Code hooks reference](https://code.claude.com/docs/en/hooks) (read 2026-12-10). Both **fail open**: an error of ours never stops a session or a settings reload.
+
+**`hook claude-configchange`** runs when `~/.claude/settings.json`, `.claude/settings.json`, `.claude/settings.local.json` or a skill file changes while a session is open. This is how an agent that was talked into it (or a script it ran) could give itself new hooks, permissions or skills mid-session. The hook runs the same checks as `scan` on the changed file. If the change **brought in** a high or critical finding (`--block-at critical`: only critical), it answers `"decision": "block"`, and Claude Code keeps using the settings it had. Findings the file already had when the session started do not block, so an old setting you chose on purpose does not stop every later edit.
+
+What to know:
+
+- **Claude Code shows nothing when a reload is blocked**: the reference says a blocked change "surfaces no message to you or to Claude" and only writes a debug-log line. So the block is written to `~/.safetycatch/agent-blocked-reloads.json`, and the next session start tells you.
+- **The file on disk is not changed.** The next session loads it. To get rid of the change, undo it on disk (`safetycatch-agent scan` shows what is wrong).
+- A change that **removes the SafetyCatch action check** (`hook claude-pretooluse`) from a settings file that had it at session start is held back too (`safetycatch.hook-removed`).
+- Managed policy files cannot be blocked (Claude Code ignores the decision); the hook leaves them alone.
+- The findings each file had at session start are kept in `~/.safetycatch/agent-session-baseline.json` (rule ids and subjects only). Without it (no SessionStart hook), every high finding in a changed file counts as new.
+
+**`hook claude-sessionstart`** runs when a session starts, resumes or is cleared (not after compaction). It never blocks. When there is something to say, it shows you a message (`systemMessage`) and gives Claude a short note (`additionalContext`) about:
+
+- settings reloads that were blocked in an earlier session;
+- agent files that changed since your seal (`safetycatch-agent seal`, user or project), or a seal that fails its integrity check;
+- high and critical findings in this project's agent files (your own `~/.safetycatch/agent-ignore.json` applies). The note asks Claude to treat those files with suspicion and to tell you before acting on them.
+
+When there is nothing to report, it prints nothing.
+
 ## Speed
 
 The hook is a new Node.js process per tool call. To keep that cheap the engine is loaded only when it is needed: reading and editing ordinary files is answered from path rules alone. Measured on the (loaded) development machine on 2026-11-26, where an empty `node -e ""` took about 0.3 to 0.4 s: file tools about 0.5 s, shell commands about 1.6 s. Most of the shell figure is the import of safetycatch-engine, which compiles its Unicode-aware phrase rules when it loads; this is reported to the engine project (see ROADMAP).
@@ -108,7 +141,7 @@ The hook is a new Node.js process per tool call. To keep that cheap the engine i
 
 - **Static.** The command text is analysed, not executed: variables built at run time, encodings the engine does not decode, aliases and scripts written to disk and run later are not seen.
 - **Only the tools in the matcher.** Sub-agents, plugins and MCP servers that act outside Claude Code's tools are not covered.
-- **The hook can be removed.** Anything that can edit your settings can delete the hook. The hook blocks the agent from doing so through `Write`, `Edit` and common shell forms, and `safetycatch-agent verify` / `safetycatch-agent watch` report a changed settings file, but this is detection, not prevention.
+- **The hook can be removed.** Anything that can edit your settings can delete the hook. The hook blocks the agent from doing so through `Write`, `Edit` and common shell forms, and `safetycatch-agent verify` / `safetycatch-agent watch` report a changed settings file, but this is detection, not prevention. With the ConfigChange hook installed, a mid-session change that takes `hook claude-pretooluse` out of a settings file that had it at session start is held back like a dangerous change (`safetycatch.hook-removed`) and reported at the next start. The edited file still takes effect in the next session.
 - **Hooks do not run everywhere.** `disableAllHooks`, `--bare` and safe mode switch user hooks off; a project file that sets `disableAllHooks` is reported by `safetycatch-agent scan` (`settings.hooks-disabled`).
 - **Time of check versus time of use.** The command that is checked is the command Claude Code runs, but files it refers to can change between the check and the run.
 - **English patterns.** Prompt-injection phrasing in other languages is not recognised yet.

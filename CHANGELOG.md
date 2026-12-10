@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-10
+
+### Added
+
+- **Settings-change guard** (`hook claude-configchange`, Claude Code ConfigChange hook). When `~/.claude/settings.json`, `.claude/settings.json`, `.claude/settings.local.json` or a skill file changes during a session, the changed file gets the same checks as `scan`. If the change brought in a high or critical finding (`--block-at critical`: only critical), or took the SafetyCatch action check out of a settings file that had it at session start (`safetycatch.hook-removed`), the hook answers `"decision": "block"` and Claude Code keeps the settings it had. Findings a file already had at session start do not block. Managed policy is left alone. The hook fails open.
+- **Session-start report** (`hook claude-sessionstart`). When a session starts, resumes or is cleared, it tells you (`systemMessage`) and Claude (`additionalContext`) about reloads blocked in an earlier session, agent files changed since your user or project seal (or a seal that fails its integrity check), and high or critical findings in the project's agent files, with your own ignore file applied. It prints nothing when there is nothing to say, never blocks, and fails open.
+- `hook print-config` now prints all three hooks. The two new entries are optional.
+
+### Notes
+
+- Claude Code shows no message when a reload is blocked (hooks reference, read 2026-12-10), which is why the block is remembered in `~/.safetycatch/agent-blocked-reloads.json` and reported at the next session start. The changed file stays on disk and loads in the next session.
+- Two small state files are written in `~/.safetycatch/` when these hooks are installed (rule ids and subjects only, no file contents).
+
 ## [0.6.0] - 2026-12-10
 
 ### Added

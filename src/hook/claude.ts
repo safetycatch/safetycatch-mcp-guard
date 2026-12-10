@@ -291,9 +291,12 @@ export function runClaudePreToolUse(stdinText: string, options: HookOptions = {}
   return { exitCode: EXIT.ok, stdout: `${JSON.stringify(output)}\n`, stderr: '', decision: decision.decision };
 }
 
-/** The settings snippet that enables the hook. `command` is the full hook command line. */
-export function hookConfig(command: string, compat = false): unknown {
-  const handler: Record<string, unknown> = { type: 'command', command, timeout: 15 };
+/**
+ * The settings snippet that enables the hooks. `base` is the command line that starts this program
+ * (for example `safetycatch-agent` or `node "/path/safetycatch-agent.mjs"`).
+ */
+export function hookConfig(base: string, compat = false): unknown {
+  const handler: Record<string, unknown> = { type: 'command', command: `${base} hook claude-pretooluse`, timeout: 15 };
   if (!compat) handler['onFailure'] = 'block';
   return {
     hooks: {
@@ -301,6 +304,9 @@ export function hookConfig(command: string, compat = false): unknown {
         { matcher: 'Bash|PowerShell|Read|Write|Edit|MultiEdit|NotebookEdit|WebFetch|WebSearch', hooks: [handler] },
         { matcher: 'mcp__.*', hooks: [handler] },
       ],
+      // Both fail open: they report and protect settings reloads, they never stop a session.
+      SessionStart: [{ hooks: [{ type: 'command', command: `${base} hook claude-sessionstart`, timeout: 30 }] }],
+      ConfigChange: [{ matcher: 'user_settings|project_settings|local_settings|skills', hooks: [{ type: 'command', command: `${base} hook claude-configchange`, timeout: 30 }] }],
     },
   };
 }
