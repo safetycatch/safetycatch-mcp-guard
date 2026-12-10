@@ -23,6 +23,13 @@ Public Suffix List data (embedded in tldts)
   Source: https://publicsuffix.org/ - maintained by the Mozilla Foundation and contributors
   License: Mozilla Public License 2.0 - https://mozilla.org/MPL/2.0/
 
+OpenSSF Malicious Packages data (data/malicious-packages.json; included in the built bundle)
+  Package names, versions and version ranges only, taken from the reports in
+  https://github.com/ossf/malicious-packages as published in the OSV exports
+  (https://osv.dev). Copyright the OpenSSF Malicious Packages contributors.
+  License: Apache-2.0. Reduced to names and versions by scripts/update-malicious.ts;
+  no report text is included.
+
 Apache License 2.0 text
   Obtained from https://www.apache.org/licenses/LICENSE-2.0.txt
 

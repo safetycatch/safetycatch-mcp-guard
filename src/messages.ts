@@ -37,7 +37,8 @@ Where to look
 scan options
   --json                  Print the result as JSON.
   --sarif <file>          Also write a SARIF 2.1.0 report to <file> ("-" for standard output).
-  --deps                  Also check install scripts of packages in node_modules.
+  --deps                  Also check install scripts in node_modules, and lock files and
+                          installed packages against the known-malicious package list.
   --no-code               Skip package.json, scripts and CI workflows.
   --verbose               List every file that was found, and every accepted finding.
   --ignore-file <path>    Also apply this ignore file (accepted findings). A project's own
@@ -87,6 +88,8 @@ Environment
 
   // ---------------------------------------------------------------- scan notes and "could not check" reasons
   noteDepsChecked: (n: number): string => `Checked install scripts of ${n} installed package(s) in node_modules.`,
+  noteMaliciousChecked: (lockfiles: number, pinned: number, installed: number, listDate: string): string =>
+    `Checked ${pinned} package(s) pinned in ${lockfiles} lock or requirement file(s) and ${installed} installed package(s) against the OpenSSF Malicious Packages list (${listDate === '' ? 'date unknown' : `from ${listDate}`}).`,
   noteNoComparison: 'User-level files were not scanned, so project MCP servers could not be compared with your own configuration.',
   noteProjectIgnoreNotApplied: (display: string) => `${display} was not applied: a project's own ignore file is used only when you name it with --ignore-file, so a cloned repository cannot hide its own findings.`,
   ignoreFileMissing: (path: string) => `Ignore file not found: ${path}`,

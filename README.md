@@ -22,6 +22,7 @@ It is part of the [SafetyCatch](../README.md) suite and uses the shared [safetyc
 | **Config tampering and persistence**: malware adds a hook, an MCP server or a permission to your agent settings | `seal` / `verify` / `watch` report every added, removed or changed file and server definition |
 | **Malicious repositories**: a cloned project brings its own hooks, MCP servers, allow rules or API endpoint override | `scan` reports project-level files separately and compares project MCP servers with your own |
 | **AI CLI misuse** (the 2025 "s1ngularity" technique): an install script runs your own AI agent with its permission prompts switched off | `scan` checks package.json install scripts, the files they run, shell scripts and CI workflows for those flags |
+| **Known malicious packages**: the agent installs a typo-squat or a hijacked release from npm or PyPI | the Claude Code hook blocks `npm install` / `npx` / `pip install` / `uvx` (and the pnpm, yarn, bun, uv, pipx and poetry forms) of a package on the OpenSSF Malicious Packages list; `scan` checks MCP server start commands, and `scan --deps` checks lock files and installed packages ([see below](#known-malicious-packages)) |
 | **Dangerous agent actions**: download-and-run commands, reading credential stores, sending secrets out, switching security tools off, editing its own config | the Claude Code hook blocks them with a reason |
 
 ## Install
@@ -29,13 +30,13 @@ It is part of the [SafetyCatch](../README.md) suite and uses the shared [safetyc
 You need [Node.js](https://nodejs.org/) 22.18 or newer. Install it with one command (the line for the newest version is always on the [latest release](https://github.com/safetycatch/safetycatch-mcp-guard/releases/latest)):
 
 ```bash
-npm install -g https://github.com/safetycatch/safetycatch-mcp-guard/releases/download/v0.7.0/safetycatch-mcp-guard-0.7.0.tgz
+npm install -g https://github.com/safetycatch/safetycatch-mcp-guard/releases/download/v0.8.0/safetycatch-mcp-guard-0.8.0.tgz
 safetycatch-agent help
 ```
 
 On Windows, type this in Command Prompt. If PowerShell answers "running scripts is disabled on this system", PowerShell blocks the small launcher files npm adds, Command Prompt does not.
 
-To check that the file you downloaded was built by this repository's release workflow from the tagged source (optional, needs the [GitHub CLI](https://cli.github.com/)): `gh attestation verify safetycatch-mcp-guard-0.7.0.tgz -R safetycatch/safetycatch-mcp-guard`.
+To check that the file you downloaded was built by this repository's release workflow from the tagged source (optional, needs the [GitHub CLI](https://cli.github.com/)): `gh attestation verify safetycatch-mcp-guard-0.8.0.tgz -R safetycatch/safetycatch-mcp-guard`.
 
 To remove it: first take the hook out of your Claude Code settings (it is set to block every tool call if the program is missing), then `npm uninstall -g safetycatch-mcp-guard`. To update, run the install line of the newer release; the hook keeps working because the program stays in the same place.
 
@@ -84,7 +85,7 @@ safetycatch-agent verify        # 3. later (or from a scheduled task): what chan
 
 | Command | What it does |
 |---|---|
-| `safetycatch-agent scan [--project <dir>] [--home <dir>] [--json] [--sarif <file>]` | Find agent files and report risks. `--deps` also checks install scripts of packages in `node_modules`; `--no-code` skips package.json, scripts and CI workflows; `--no-home` / `--no-project` limit the scope; `--verbose` lists every file and every accepted finding; `--ignore-file <path>` / `--no-ignore` control accepted findings ([see below](#accepting-a-finding)). |
+| `safetycatch-agent scan [--project <dir>] [--home <dir>] [--json] [--sarif <file>]` | Find agent files and report risks. `--deps` also checks install scripts of packages in `node_modules`, and lock files and installed packages against the known-malicious package list; `--no-code` skips package.json, scripts and CI workflows; `--no-home` / `--no-project` limit the scope; `--verbose` lists every file and every accepted finding; `--ignore-file <path>` / `--no-ignore` control accepted findings ([see below](#accepting-a-finding)). |
 | `safetycatch-agent seal [--project <dir>] [--probe]` | Write the seal: SHA-256 of every discovered file and a fingerprint of every MCP server definition. Without `--project` it covers your user-level files and is stored in `<home>/.safetycatch/agent-seal.json`; with `--project` it covers that project and is stored in `<project>/.safetycatch/agent-seal.json` (commit it, verify it in CI). |
 | `safetycatch-agent verify [--project <dir>] [--probe] [--expect-digest <hex>]` | Compare the present state with the seal. |
 | `safetycatch-agent watch [--interval <sec>]` | Keep checking; print an alert and re-scan a file when it changes. |
@@ -141,9 +142,19 @@ When you have looked at a finding and decided it is fine, write it down in an ig
 - **Critical findings are never accepted.** Accepted findings are not counted, but they stay visible: `--verbose` lists them, JSON has an `accepted` list, and SARIF reports them as results with a suppression and your reason. Entries that no longer match anything are pointed out.
 - The live-action hook does not read ignore files.
 
+### Known malicious packages
+
+AI agents run `npm install` and `pip install` without anyone reading the package name, and a typo-squat's install script runs at once. The tool ships a copy of the [OpenSSF Malicious Packages](https://github.com/ossf/malicious-packages) list (about 225,000 npm and 12,000 PyPI names, plus the exact versions of hijacked releases such as `chalk` 5.6.1 or `@solana/web3.js` 1.95.6 to 1.95.7) and checks it on your computer; nothing is looked up online.
+
+- **Hook** (`act.package.malicious`, critical): blocks a command that installs or runs a listed package: `npm install`/`i`/`add`, `npx`, `npm exec`, `npm create`, `pnpm add`/`dlx`, `yarn add`/`dlx`, `bun add`, `bunx`, `pip install`, `python -m pip install`, `uv add`, `uv pip install`, `uv tool install`, `uvx`, `pipx install`/`run`, `poetry add`, `pdm add`. A name that is malicious in every version is blocked whatever the version; a hijacked release only when the command pins that version (`npm install chalk` is fine, `npm install chalk@5.6.1` is blocked), because the registry no longer serves the bad release.
+- **`scan`**: MCP servers started with a listed package (`npx -y <package>`, `uvx <package>`).
+- **`scan --deps`**: `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock` (classic and Berry), `bun.lock`, `requirements*.txt`, `poetry.lock`, `uv.lock`, `pdm.lock` and `Pipfile.lock` at the top of the project, and the packages installed in `node_modules`: "am I already affected?".
+
+The list is a snapshot; its date is shown in the `scan --deps` notes and each release updates it (`node --run data:malicious -- npm-all.zip pypi-all.zip`, from the [OSV exports](https://google.github.io/osv.dev/data/)). A package that is not on the list is not therefore safe.
+
 ## What the findings mean
 
-74 rules, each with an id, a severity (`low`, `medium`, `high`, `critical`), a plain explanation and fix advice. Full list: [docs/RULES.md](docs/RULES.md).
+75 rules, each with an id, a severity (`low`, `medium`, `high`, `critical`), a plain explanation and fix advice. Full list: [docs/RULES.md](docs/RULES.md).
 
 | Group | Examples |
 |---|---|
@@ -180,6 +191,7 @@ Which files and flags are known, and which of them were verified against vendor 
 - **The hook adds latency**: a new Node.js process per tool call (about 0.5 s for file tools and 1.6 s for shell commands on our loaded development machine; most of the latter is engine start-up).
 - **English only** for prompt-injection phrasing. Hidden-Unicode checks are language independent.
 - **File locations move.** Vendors change paths and formats often (Windsurf and Codex documentation both moved during development). Unverified locations are marked; organisation-managed settings and agents that keep their config inside an editor's internal storage are not scanned.
+- **The malicious package list covers what OpenSSF has reported** (npm and PyPI only), as of the date of the release you run. Hijacked releases reported only elsewhere (for example some older GitHub advisories) and packages published after the snapshot are not on it. Install commands are read from the command line; a package named only inside `package.json` or a script is checked by `scan --deps` once it is in a lock file or `node_modules`.
 - **Command analysis is static**: variables built at run time, compressed or encrypted payloads and scripts written to disk and run later are not resolved.
 - **The seal is only as trustworthy as where its digest or key is kept** (see above), and there is a gap between `verify` and the moment an agent reads a file (see [THREAT_MODEL.md](THREAT_MODEL.md)).
 - **Remote MCP servers** are checked by address only; their tool descriptions cannot be sealed.
@@ -202,7 +214,7 @@ pnpm test             # node --test on the TypeScript sources
 pnpm run docs         # regenerate docs/RULES.md and docs/SUPPORTED_AGENTS.md
 ```
 
-The test suite has 826 tests (2026-12-10): parser robustness, one generated discovery test per known file location, a positive and a negative case for each of the 74 rules, seal / verify round trips including a rug-pull simulation against a fake MCP server, the hook protocol (allow, block, malformed input, fail closed), the MCP handshake in both protocol eras, SARIF shape, and hostile-input and timing cases. All fixtures are synthetic and live in temporary folders; tests never read or change real agent configuration.
+The test suite has 841 tests (2026-12-10): parser robustness, one generated discovery test per known file location, a positive and a negative case for each of the 75 rules, seal / verify round trips including a rug-pull simulation against a fake MCP server, the hook protocol (allow, block, malformed input, fail closed), the MCP handshake in both protocol eras, SARIF shape, and hostile-input and timing cases. All fixtures are synthetic and live in temporary folders; tests never read or change real agent configuration.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), [THREAT_MODEL.md](THREAT_MODEL.md), [ROADMAP.md](ROADMAP.md), [SECURITY.md](SECURITY.md), [CHANGELOG.md](CHANGELOG.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

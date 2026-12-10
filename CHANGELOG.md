@@ -4,6 +4,21 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-10
+
+### Added
+
+- **Known malicious packages** (`act.package.malicious`, critical). The tool now ships the [OpenSSF Malicious Packages](https://github.com/ossf/malicious-packages) list as published in the OSV exports on 2026-12-10: 225,631 npm and 12,145 PyPI names, 216,226 of them malicious in every version, the rest with the exact versions or version ranges of hijacked releases. Withdrawn reports are left out. Only names and versions are kept (5.6 MB); the check runs on your computer with no network use.
+  - The Claude Code hook blocks commands that install or run a listed package: `npm install` / `i` / `add`, `npx`, `npm exec`, `npm create` / `init`, `pnpm add` / `dlx` / `create`, `yarn add` / `global add` / `dlx`, `bun add`, `bunx`, `pip install` / `download`, `python -m pip install`, `uv add`, `uv pip install`, `uv tool install` / `run`, `uvx`, `pipx install` / `run` / `inject`, `poetry add`, `pdm add`. A hijacked release is blocked only when the command pins that version.
+  - `scan` reports MCP servers started with a listed package (`npx -y ...`, `uvx ...`).
+  - `scan --deps` also reads `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `requirements*.txt`, `poetry.lock`, `uv.lock`, `pdm.lock` and `Pipfile.lock` at the top of the project and the versions of packages in `node_modules`, and says how many it checked and the date of the list.
+- `scripts/update-malicious.ts` (`node --run data:malicious -- npm-all.zip pypi-all.zip`) rebuilds the list from the OSV exports.
+
+### Notes
+
+- The list is a separate chunk of the build, loaded by the hook only for commands that mention a package manager, and searched without building an index (about 20 to 30 ms per such command).
+- NOTICE credits the OpenSSF data (Apache-2.0).
+
 ## [0.7.0] - 2026-12-10
 
 ### Added

@@ -14,6 +14,7 @@
 import { effectiveWords, foldHome, MAX_COMMAND_CHARS, normalizeCommand, programName, splitCommands } from '../parsers/shell.ts';
 import { evidence, maskTokens, sanitize } from '../util/text.ts';
 import { findAiCliInvocations } from './aicli.ts';
+import { describeMatch, maliciousMatch, packagesInCommand } from './packages.ts';
 import { checkUrl, findUrls } from './text.ts';
 
 export interface ActionHit {
@@ -223,6 +224,15 @@ export function checkShellCommand(commandIn: string): ActionHit[] {
       if (risky) source = 'a secret from an environment variable';
     }
     if (source !== null) add('act.exfil.secret-to-network', norm, `It reads ${source} and also sends data over the network.`);
+  }
+
+  // a package the OpenSSF Malicious Packages list names (npm install x, npx x, pip install x==1.0 ...)
+  for (const ref of packagesInCommand(command)) {
+    const match = maliciousMatch(ref);
+    if (match !== null) {
+      add('act.package.malicious', norm, describeMatch(match));
+      break;
+    }
   }
 
   // another AI agent with its checks off

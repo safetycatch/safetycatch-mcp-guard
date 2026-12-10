@@ -23,6 +23,7 @@ import { type JsonObject, getObject, getString, getValue, isObject, parseJsonc }
 import { EXIT } from '../product.ts';
 import { checkPathRead, checkPathWrite, checkShellCommand, isInstructionPath } from '../rules/actions.ts';
 import { getRule } from '../rules/catalog.ts';
+import { PACKAGE_HINT_RE } from '../rules/packages.ts';
 import { credentialTypes } from '../rules/mcp.ts';
 import { checkCommand, checkUrl, findUrls, scanPhrases, scanUnicode } from '../rules/text.ts';
 import type { RiskLevel } from '../types.ts';
@@ -227,6 +228,11 @@ export function hookNeedsEngine(stdinText: string): boolean {
     return isInstructionPath(getString(toolInput, 'file_path') ?? getString(toolInput, 'notebook_path') ?? '');
   }
   return SHELL_TOOLS.has(toolName) || toolName === 'WebFetch' || toolName === 'WebSearch' || toolName.startsWith('mcp__');
+}
+
+/** True when checking this hook input may need the malicious package list (src/malicious.ts). */
+export function hookNeedsPackageList(stdinText: string): boolean {
+  return PACKAGE_HINT_RE.test(stdinText) && hookNeedsEngine(stdinText);
 }
 
 /** Decide what to do with one parsed hook input. */

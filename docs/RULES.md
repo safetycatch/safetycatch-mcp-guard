@@ -2,7 +2,7 @@
 
 <!-- Generated from src/rules/catalog.ts by "pnpm run docs:rules". Do not edit by hand. -->
 
-safetycatch-mcp-guard has 74 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
+safetycatch-mcp-guard has 75 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
 
 Severity scale (shared by the whole SafetyCatch suite): `low`, `medium`, `high`, `critical`. Rules marked *dynamic* take their severity from the engine verdict (`analyzeCommand`, `analyzeUrl`) or from where the file lives (a project file is treated more strictly than your own).
 
@@ -606,6 +606,14 @@ The command removes many cloud resources at once and skips the usual question: a
 The command launches an AI coding CLI with permission prompts or the sandbox disabled. That hands full control to a second agent that nobody is watching.
 
 *What to do:* Refuse. Start other agents yourself, without bypass flags.
+
+### `act.package.malicious`
+
+**Installs or runs a known malicious package** - severity: critical - applies to: `scan`, Claude Code hook
+
+The command installs or runs an npm or PyPI package (or a pinned version of one) that the OpenSSF Malicious Packages project has confirmed as malicious: typo-squats, stolen-token releases and packages that steal keys or wallets. Their install scripts run at once, before anyone reads the code. The list ships with this tool and is checked on your computer; nothing is sent anywhere.
+
+*What to do:* Do not install it. Check the exact name against the official project page (a typo is the usual cause). If it is already installed, remove it and rotate the tokens and keys on this machine.
 
 ### `act.url.risky`
 

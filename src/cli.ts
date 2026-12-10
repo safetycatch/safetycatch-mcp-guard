@@ -7,10 +7,11 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { loadEngine } from './engine.ts';
+import { loadMalicious } from './malicious.ts';
 import { compareLevels } from './levels.ts';
 import { discover, displayPath, type LocationOptions, type Locations, resolveLocations } from './agents/discover.ts';
 import { applyIgnore, IGNORE_FILE, type IgnoreLoad, readIgnore } from './ignore.ts';
-import { hookConfig, hookNeedsEngine, runClaudePreToolUse } from './hook/claude.ts';
+import { hookConfig, hookNeedsEngine, hookNeedsPackageList, runClaudePreToolUse } from './hook/claude.ts';
 import { runClaudeConfigChange, runClaudeSessionStart } from './hook/session.ts';
 import { runMcpServer } from './mcp/server.ts';
 import { MSG } from './messages.ts';
@@ -362,7 +363,7 @@ async function cmdHook(parsed: Parsed, io: Io): Promise<number> {
     } catch {
       return EXIT.ok;
     }
-    await loadEngine();
+    await Promise.all([loadEngine(), loadMalicious()]);
     const options = { env: io.env, cwd: io.cwd, blockAt: oneOf(parsed, '--block-at', ['high', 'critical'] as const, 'high') };
     const outcome = sub === 'claude-sessionstart' ? runClaudeSessionStart(text, options) : runClaudeConfigChange(text, options);
     if (outcome.stdout !== '') io.stdout(outcome.stdout);
@@ -380,6 +381,8 @@ async function cmdHook(parsed: Parsed, io: Io): Promise<number> {
   }
   // Most tool calls (reading and editing ordinary files) need no engine; loading it is the slow part.
   if (hookNeedsEngine(text)) await loadEngine();
+  // The malicious package list (5.6 MB) only for commands that may install or run a package.
+  if (hookNeedsPackageList(text)) await loadMalicious();
   const outcome = runClaudePreToolUse(text, options);
   if (outcome.stdout !== '') io.stdout(outcome.stdout);
   if (outcome.stderr !== '') io.stderr(outcome.stderr);
@@ -410,7 +413,7 @@ export async function main(argv: readonly string[], io: Io): Promise<number> {
       io.stdout(MSG.help);
       return command === undefined && !parsed.flags.has('--help') && !parsed.flags.has('-h') ? EXIT.usage : EXIT.ok;
     }
-    if (command === 'scan' || command === 'seal' || command === 'verify' || command === 'watch' || command === 'mcp') await loadEngine();
+    if (command === 'scan' || command === 'seal' || command === 'verify' || command === 'watch' || command === 'mcp') await Promise.all([loadEngine(), loadMalicious()]);
     switch (command) {
       case 'scan':
         return cmdScan(parsed, io);

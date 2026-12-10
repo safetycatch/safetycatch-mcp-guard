@@ -52,7 +52,7 @@ The `SessionStart` and `ConfigChange` entries (0.7.0) are optional; leave them o
 
 | Tool | Check | Result |
 |---|---|---|
-| `Bash`, `PowerShell` | `analyzeCommand` from safetycatch-engine (download-and-run, hidden or encoded scripts, security tampering, destructive commands), plus agent-specific rules: reading credential stores or browser profiles, sending secrets to the network, switching security tools off, editing agent settings / hooks / MCP lists, adding start-up entries, starting another AI CLI with its checks off | blocked when high or critical |
+| `Bash`, `PowerShell` | `analyzeCommand` from safetycatch-engine (download-and-run, hidden or encoded scripts, security tampering, destructive commands), plus agent-specific rules: reading credential stores or browser profiles, sending secrets to the network, switching security tools off, editing agent settings / hooks / MCP lists, adding start-up entries, starting another AI CLI with its checks off, installing or running a package on the OpenSSF Malicious Packages list (`npm install`, `npx`, `pip install`, `uvx` and the pnpm, yarn, bun, uv, pipx, poetry and pdm forms) | blocked when high or critical |
 | `Read` | credential stores and browser profile files | blocked |
 | `Write`, `Edit`, `MultiEdit`, `NotebookEdit` | agent settings, hooks, MCP server lists, the SafetyCatch seal, shell profiles, `authorized_keys`, git hooks, launch agents; and hidden Unicode or prompt-injection phrasing written into instruction files (`CLAUDE.md`, `AGENTS.md`, rules, skills) | blocked |
 | `WebFetch` | `analyzeUrl` on the address; secrets in the address or prompt | blocked when high, asked when medium |
@@ -136,6 +136,8 @@ When there is nothing to report, it prints nothing.
 ## Speed
 
 The hook is a new Node.js process per tool call. To keep that cheap the engine is loaded only when it is needed: reading and editing ordinary files is answered from path rules alone. Measured on the (loaded) development machine on 2026-11-26, where an empty `node -e ""` took about 0.3 to 0.4 s: file tools about 0.5 s, shell commands about 1.6 s. Most of the shell figure is the import of safetycatch-engine, which compiles its Unicode-aware phrase rules when it loads; this is reported to the engine project (see ROADMAP).
+
+The malicious package list (0.8.0, a 5.4 MB chunk) is loaded only for commands that mention a package manager. It is searched in place, without building an index: on 2026-12-10 an `npm install` command took about 0.2 s in total, 20 to 30 ms more than `ls`.
 
 ## Limits
 

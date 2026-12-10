@@ -769,6 +769,16 @@ export const RULES: readonly RuleDef[] = [
     surfaces: ['hook'],
   },
   {
+    id: 'act.package.malicious',
+    severity: 'critical',
+    category: 'action',
+    title: 'Installs or runs a known malicious package',
+    explanation:
+      'The command installs or runs an npm or PyPI package (or a pinned version of one) that the OpenSSF Malicious Packages project has confirmed as malicious: typo-squats, stolen-token releases and packages that steal keys or wallets. Their install scripts run at once, before anyone reads the code. The list ships with this tool and is checked on your computer; nothing is sent anywhere.',
+    fix: 'Do not install it. Check the exact name against the official project page (a typo is the usual cause). If it is already installed, remove it and rotate the tokens and keys on this machine.',
+    surfaces: ['scan', 'hook'],
+  },
+  {
     id: 'act.url.risky',
     severity: 'high',
     dynamic: true,

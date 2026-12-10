@@ -1,6 +1,6 @@
 {
   "name": "safetycatch-mcp-guard",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Guard for people who use AI coding agents and MCP tools: scans agent configuration and instruction files for risky settings, hidden instructions and misuse of AI CLIs, seals the approved state, detects MCP rug pulls and config tampering, and ships a Claude Code PreToolUse hook.",
   "license": "Apache-2.0 AND CC-BY-4.0",
   "author": "The SafetyCatch Authors",
@@ -32,7 +32,8 @@
     "docs:rules": "node scripts/gen-rules-doc.ts",
     "docs:agents": "node scripts/gen-agents-doc.ts",
     "docs": "node --run docs:rules && node --run docs:agents",
-    "check:ascii": "node scripts/check-ascii.ts src test scripts"
+    "check:ascii": "node scripts/check-ascii.ts src test scripts",
+    "data:malicious": "node scripts/update-malicious.ts"
   },
   "keywords": [
     "security",

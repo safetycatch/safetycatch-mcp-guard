@@ -5,7 +5,9 @@
 // rules, and return findings. Read-only; nothing is executed and no network
 // connection is made.
 
+import { join } from 'node:path';
 import { engine } from './engine.ts';
+import { maliciousDb } from './malicious.ts';
 import { compareLevels, maxLevel } from './levels.ts';
 import { discover, displayPath, type LocationOptions, type Locations, resolveLocations } from './agents/discover.ts';
 import { splitFrontMatter } from './parsers/frontmatter.ts';
@@ -15,6 +17,7 @@ import { parseToml } from './parsers/toml.ts';
 import { PRODUCT_NAME, VERSION } from './product.ts';
 import { getRule } from './rules/catalog.ts';
 import { checkPackageJson, checkScriptFile, checkVscodeTasks, checkWorkflow, dependencyPackageFiles, hasLifecycleScripts } from './rules/code.ts';
+import { describeMatch, isLockfileName, lockfilePackages, maliciousMatch, type PackageRef } from './rules/packages.ts';
 import { type RawFinding, checkProjectServers, checkServer, credentialTypes, extractServers } from './rules/mcp.ts';
 import { checkClaudeSettings, checkCodexConfig, checkCursorCliConfig, checkFrontMatter, checkGeminiSettings, checkHooksFile, checkOpencodeConfig, checkVscodeSettings } from './rules/settings.ts';
 import { type TextKind, checkCommand, scanText } from './rules/text.ts';
@@ -180,12 +183,49 @@ export function sortFindings(findings: AgentFinding[]): AgentFinding[] {
 }
 
 /** Check lifecycle scripts of installed dependencies (node_modules), one level, bounded. */
+const MAX_MALICIOUS_PER_FILE = 50;
+
+/** Findings for the packages of one file that the malicious package list names (each name and version once). */
+function reportMalicious(refs: readonly PackageRef[], file: Pick<DiscoveredFile, 'display' | 'agent' | 'scope'>, findings: AgentFinding[]): void {
+  const seen = new Set<string>();
+  let count = 0;
+  for (const ref of refs) {
+    const key = `${ref.ecosystem}:${ref.name}@${ref.version ?? ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const match = maliciousMatch(ref);
+    if (match === null) continue;
+    findings.push(makeFinding(file, { ruleId: 'act.package.malicious', subject: ref.name, evidence: ref.version === undefined ? ref.name : `${ref.name}@${ref.version}`, note: describeMatch(match) }));
+    if (++count >= MAX_MALICIOUS_PER_FILE) break;
+  }
+}
+
 function scanDependencies(loc: Locations, findings: AgentFinding[], notes: string[]): number {
   if (loc.project === null) return 0;
+  // Known-malicious packages pinned by lock and requirement files at the top of the project.
+  let lockfiles = 0;
+  let pinned = 0;
+  for (const entry of listDir(loc.project)) {
+    if (entry.dir || !isLockfileName(entry.name)) continue;
+    const abs = join(loc.project, entry.name);
+    const read = readTextCapped(abs, 64 * 1024 * 1024);
+    if (!read.ok) continue;
+    lockfiles += 1;
+    const refs = lockfilePackages(entry.name, read.text);
+    pinned += refs.length;
+    reportMalicious(refs, { display: displayPath(abs, loc), agent: 'project-code', scope: 'project' }, findings);
+  }
   let checked = 0;
+  let installed = 0;
   for (const abs of dependencyPackageFiles(loc.project, (dir) => listDir(dir))) {
     const read = readTextCapped(abs, 1024 * 1024);
     if (!read.ok) continue;
+    // Installed packages: the folder gives the name, the manifest the version.
+    const parts = abs.replace(/\\/g, '/').split('/');
+    const folder = parts[parts.length - 3]?.startsWith('@') === true ? `${parts[parts.length - 3]}/${parts[parts.length - 2]}` : (parts[parts.length - 2] ?? '');
+    const version = /"version"\s*:\s*"([^"]{1,64})"/.exec(read.text)?.[1];
+    installed += 1;
+    reportMalicious([{ ecosystem: 'npm', name: folder.toLowerCase(), version }], { display: displayPath(abs, loc), agent: 'project-code', scope: 'project' }, findings);
     if (!/"(?:pre|post)?(?:install|uninstall|pack)"|"prepare"|"prepublish/.test(read.text)) continue;
     let doc: JsonObject;
     try {
@@ -201,6 +241,7 @@ function scanDependencies(loc: Locations, findings: AgentFinding[], notes: strin
     for (const r of raw) if (r.ruleId.startsWith('aicli.lifecycle.')) findings.push(makeFinding(file, r));
   }
   notes.push(MSG.noteDepsChecked(checked));
+  notes.push(MSG.noteMaliciousChecked(lockfiles, pinned, installed, maliciousDb().generated));
   return checked;
 }
 

@@ -20,11 +20,13 @@ import { dirname, join } from 'node:path';
 import { after } from 'node:test';
 import { resolveLocations, type Locations } from '../src/agents/discover.ts';
 import { loadEngine } from '../src/engine.ts';
+import { loadMalicious } from '../src/malicious.ts';
 import { scanLocations } from '../src/scan.ts';
 import type { AgentFinding, ScanResult } from '../src/types.ts';
 
 // The engine is loaded lazily by the CLI; tests that call rule code directly need it up front.
 await loadEngine();
+await loadMalicious();
 
 /** Remove the "@@" fragment markers. */
 export const arm = (s: string): string => s.replace(/@@/g, '');
