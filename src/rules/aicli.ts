@@ -201,6 +201,30 @@ const PACKAGE_MANAGER_RUNNERS: Readonly<Record<string, readonly string[]>> = {
   bun: ['x'],
 };
 
+/**
+ * GitHub Actions that run an AI model or agent with a prompt (0.10). The
+ * repository name is all that is matched; the version after "@" is ignored.
+ */
+const AI_ACTIONS: ReadonlyArray<{ repo: string; name: string }> = [
+  { repo: 'anthropics/claude-code-action', name: 'Claude Code Action' },
+  { repo: 'anthropics/claude-code-base-action', name: 'Claude Code Base Action' },
+  { repo: 'google-github-actions/run-gemini-cli', name: 'Gemini CLI action' },
+  { repo: 'google-gemini/gemini-cli-action', name: 'Gemini CLI action' },
+  { repo: 'openai/codex-action', name: 'Codex action' },
+  { repo: 'actions/ai-inference', name: 'GitHub AI Inference' },
+];
+
+/** The AI action a workflow step's `uses:` value names, if any. */
+export function aiActionName(uses: string): string | null {
+  const value = uses.trim().toLowerCase();
+  for (const action of AI_ACTIONS) {
+    if (!value.startsWith(action.repo)) continue;
+    const next = value.charAt(action.repo.length);
+    if (next === '' || next === '@' || next === '/') return action.name;
+  }
+  return null;
+}
+
 function stripVersion(pkg: string): string {
   const at = pkg.lastIndexOf('@');
   return at > 0 ? pkg.slice(0, at) : pkg;

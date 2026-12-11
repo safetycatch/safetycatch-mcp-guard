@@ -1,6 +1,6 @@
 # Roadmap
 
-Where safetycatch-mcp-guard goes after 0.9.0. Items are ordered inside each group by how much they would help ordinary users.
+Where safetycatch-mcp-guard goes after 0.10.0. Items are ordered inside each group by how much they would help ordinary users.
 
 ## Next
 

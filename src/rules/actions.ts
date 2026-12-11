@@ -14,6 +14,7 @@
 import { effectiveWords, foldHome, MAX_COMMAND_CHARS, normalizeCommand, programName, splitCommands } from '../parsers/shell.ts';
 import { evidence, maskTokens, sanitize } from '../util/text.ts';
 import { findAiCliInvocations } from './aicli.ts';
+import { gateOverrideFlag } from './cooldown.ts';
 import { describeMatch, maliciousMatch, packagesInCommand } from './packages.ts';
 import { checkUrl, findUrls } from './text.ts';
 
@@ -234,6 +235,10 @@ export function checkShellCommand(commandIn: string): ActionHit[] {
       break;
     }
   }
+
+  // 0.10: an install that switches the release-age gate off for itself
+  const override = gateOverrideFlag(command);
+  if (override !== null) add('act.package.cooldown-override', norm, `It passes ${override}.`);
 
   // another AI agent with its checks off
   const bypass = findAiCliInvocations(command).find((inv) => inv.bypass.length > 0);

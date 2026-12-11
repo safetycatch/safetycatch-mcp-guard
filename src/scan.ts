@@ -17,6 +17,7 @@ import { parseToml } from './parsers/toml.ts';
 import { PRODUCT_NAME, VERSION } from './product.ts';
 import { getRule } from './rules/catalog.ts';
 import { checkPackageJson, checkScriptFile, checkVscodeTasks, checkWorkflow, dependencyPackageFiles, hasLifecycleScripts } from './rules/code.ts';
+import { GATE_ADVICE, LOCKFILE_MANAGER, PROJECT_GATE_FILES, USER_GATE_FILES, type PackageManager, declaredManager, gateOnByDefault, readGate } from './rules/cooldown.ts';
 import { describeMatch, isLockfileName, lockfilePackages, maliciousMatch, type PackageRef } from './rules/packages.ts';
 import { type RawFinding, checkProjectServers, checkServer, credentialTypes, extractServers } from './rules/mcp.ts';
 import { checkClaudeSettings, checkCodexConfig, checkCursorCliConfig, checkFrontMatter, checkGeminiSettings, checkHooksFile, checkOpencodeConfig, checkVscodeSettings } from './rules/settings.ts';
@@ -256,6 +257,57 @@ function scanDependencies(loc: Locations, findings: AgentFinding[], notes: strin
   return checked;
 }
 
+const GATE_ENV_RE = /^(?:(?:npm|pnpm)_config_(?:min|minimum)_release_age|uv_exclude_newer)$/i;
+
+/**
+ * Release-age gates (0.10): a project file that switches the gate off, and a
+ * package manager in use here with no gate at all. Reads a few small files at
+ * the top of the project and of the home folder.
+ */
+function scanCooldown(loc: Locations, findings: AgentFinding[]): void {
+  const project = loc.project;
+  if (project === null) return;
+  const names = new Set(listDir(project).filter((e) => !e.dir).map((e) => e.name));
+  const read = (abs: string): string | null => {
+    const r = readTextCapped(abs, 1024 * 1024);
+    return r.ok ? r.text : null;
+  };
+  const declared = names.has('package.json') ? declaredManager(read(join(project, 'package.json')) ?? '') : null;
+  const envGate = !loc.homeOverridden && Object.keys(loc.env).some((k) => GATE_ENV_RE.test(k) && (loc.env[k] ?? '') !== '');
+  for (const manager of Object.keys(PROJECT_GATE_FILES) as PackageManager[]) {
+    let gated = false;
+    let weakened = false;
+    for (const fileName of PROJECT_GATE_FILES[manager]) {
+      if (!names.has(fileName)) continue;
+      const abs = join(project, fileName);
+      const text = read(abs);
+      if (text === null) continue;
+      const gate = readGate(manager, fileName, text);
+      if (gate.off || gate.excludesAll) {
+        weakened = true;
+        const index = text.indexOf(gate.shown.split(':')[0] as string);
+        findings.push(
+          makeFinding(
+            { display: displayPath(abs, loc), agent: 'project-code', scope: 'project' },
+            { ruleId: 'pkg.cooldown.weakened', ...(index >= 0 ? { line: lineAt(text, index) } : {}), subject: manager, evidence: sanitize(gate.shown, 120), note: gate.off ? 'The gate is set to zero or switched off.' : 'The exclusion list lets every package through.' },
+          ),
+        );
+      } else if (gate.set) gated = true;
+    }
+    if (weakened || gated || envGate || loc.home === null) continue;
+    const lockfile = Object.keys(LOCKFILE_MANAGER).find((name) => LOCKFILE_MANAGER[name] === manager && names.has(name));
+    if (lockfile === undefined) continue;
+    if (gateOnByDefault(manager, declared !== null && declared.manager === manager ? declared : null)) continue;
+    const home = loc.home;
+    const userSet = USER_GATE_FILES[manager].some((rel) => {
+      const text = read(join(home, rel));
+      return text !== null && readGate(manager, rel, text).set;
+    });
+    if (userSet) continue;
+    findings.push(makeFinding({ display: displayPath(join(project, lockfile), loc), agent: 'project-code', scope: 'project' }, { ruleId: 'pkg.cooldown.off', subject: manager, note: `To switch it on: ${GATE_ADVICE[manager]}.` }));
+  }
+}
+
 /** Scan with locations that were already resolved. */
 export function scanLocations(loc: Locations, options: { includeCode?: boolean | undefined; deps?: boolean | undefined } = {}): ScanResult {
   const files = discover(loc, { includeCode: options.includeCode !== false });
@@ -277,6 +329,7 @@ export function scanLocations(loc: Locations, options: { includeCode?: boolean |
   } else if (loc.project !== null && servers.some((s) => s.scope === 'project')) {
     notes.push(MSG.noteNoComparison);
   }
+  if (options.includeCode !== false) scanCooldown(loc, findings);
   if (options.deps === true) scanDependencies(loc, findings, notes);
   if (loc.home === null) notes.push(MSG.noteNoHome);
   if (loc.project === null) notes.push(MSG.noteNoProject);

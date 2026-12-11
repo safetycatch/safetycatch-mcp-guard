@@ -700,6 +700,26 @@ export const RULES: readonly RuleDef[] = [
     fix: 'Do not combine untrusted triggers with a bypass flag. Require a maintainer action, drop write permissions and secrets, or remove the flag.',
     surfaces: ['scan'],
   },
+  {
+    id: 'aicli.ci.untrusted-prompt',
+    severity: 'high',
+    category: 'ai-cli',
+    title: 'CI job feeds text written by outsiders to an AI agent',
+    explanation:
+      'A workflow step runs an AI action or AI coding CLI and puts the text of an issue, pull request, comment or commit message into its prompt or environment. Anyone who can write that text can give the agent instructions ("PromptPwnd"), and the agent acts with the job\'s token and secrets. High when this file gives the job write permissions, medium otherwise.',
+    fix: 'Do not pass issue or pull-request text to the agent directly. Run on a maintainer action (a label or an approved review), give the job read-only permissions and no secrets it does not need, and limit the tools the agent may use.',
+    surfaces: ['scan'],
+  },
+  {
+    id: 'ci.secrets-dump',
+    severity: 'medium',
+    category: 'ai-cli',
+    title: 'Workflow hands every repository secret to one step',
+    explanation:
+      'The workflow serialises the whole secrets context (toJSON(secrets)). The Shai-Hulud npm worms add a workflow that does this and sends the result away. Medium for the expression alone, high when the same step also encodes or sends data, critical when the file has the worm\'s file name.',
+    fix: 'Pass only the named secrets a step needs. If you did not write this workflow, treat the repository\'s secrets as stolen: remove the file, rotate every secret and check recent pushes.',
+    surfaces: ['scan'],
+  },
   // ---------------------------------------------------------------- tool robustness
   {
     id: 'cfg.unreadable',
@@ -812,6 +832,36 @@ export const RULES: readonly RuleDef[] = [
       'The command installs or runs an npm or PyPI package (or a pinned version of one) that the OpenSSF Malicious Packages project has confirmed as malicious: typo-squats, stolen-token releases and packages that steal keys or wallets. Their install scripts run at once, before anyone reads the code. The list ships with this tool and is checked on your computer; nothing is sent anywhere.',
     fix: 'Do not install it. Check the exact name against the official project page (a typo is the usual cause). If it is already installed, remove it and rotate the tokens and keys on this machine.',
     surfaces: ['scan', 'hook'],
+  },
+  {
+    id: 'act.package.cooldown-override',
+    severity: 'medium',
+    category: 'action',
+    title: 'Install switches off the wait for new package versions',
+    explanation:
+      'The command tells the package manager to skip its release-age gate, the wait that keeps versions published in the last hours or days off your machine. Hijacked releases are usually caught and removed inside that window, so this is exactly when a bad version would get in.',
+    fix: 'Let the install run with the gate on. If one package really must be newer (an urgent security fix), add only that package to the manager\'s exclusion list.',
+    surfaces: ['hook'],
+  },
+  {
+    id: 'pkg.cooldown.weakened',
+    severity: 'medium',
+    category: 'config',
+    title: 'Project file switches off the wait for new package versions',
+    explanation:
+      'A configuration file in this project sets the package manager\'s release-age gate to zero, or excludes every package from it. Project files override your own settings, so anyone who installs here gets brand-new versions at once, including a hijacked one published minutes ago.',
+    fix: 'Remove the setting or give it a real value (a day or more). Exclude single packages by name when one must be newer.',
+    surfaces: ['scan'],
+  },
+  {
+    id: 'pkg.cooldown.off',
+    severity: 'low',
+    category: 'config',
+    title: 'No wait for new package versions is set',
+    explanation:
+      'This project uses a package manager that can refuse versions younger than a set age, but no such gate is set in the project or in your own configuration, and this version of the manager has none by default. Most hijacked releases are removed within hours or days; a gate keeps them off your machine during that time. Advice, not a sign of an attack.',
+    fix: 'Set a release-age gate of a few days. Exclude single packages by name when you need an urgent fix sooner.',
+    surfaces: ['scan'],
   },
   {
     id: 'act.url.risky',

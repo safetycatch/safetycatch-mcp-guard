@@ -2,7 +2,7 @@
 
 <!-- Generated from src/rules/catalog.ts by "pnpm run docs:rules". Do not edit by hand. -->
 
-safetycatch-mcp-guard has 78 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
+safetycatch-mcp-guard has 83 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
 
 Severity scale (shared by the whole SafetyCatch suite): `low`, `medium`, `high`, `critical`. Rules marked *dynamic* take their severity from the engine verdict (`analyzeCommand`, `analyzeUrl`) or from where the file lives (a project file is treated more strictly than your own).
 
@@ -515,6 +515,22 @@ The file is too large, not text, or not valid for its format, so it was not full
 
 *What to do:* Open the file and fix or remove it, then scan again.
 
+### `pkg.cooldown.weakened`
+
+**Project file switches off the wait for new package versions** - severity: medium - applies to: `scan`
+
+A configuration file in this project sets the package manager's release-age gate to zero, or excludes every package from it. Project files override your own settings, so anyone who installs here gets brand-new versions at once, including a hijacked one published minutes ago.
+
+*What to do:* Remove the setting or give it a real value (a day or more). Exclude single packages by name when one must be newer.
+
+### `pkg.cooldown.off`
+
+**No wait for new package versions is set** - severity: low - applies to: `scan`
+
+This project uses a package manager that can refuse versions younger than a set age, but no such gate is set in the project or in your own configuration, and this version of the manager has none by default. Most hijacked releases are removed within hours or days; a gate keeps them off your machine during that time. Advice, not a sign of an attack.
+
+*What to do:* Set a release-age gate of a few days. Exclude single packages by name when you need an urgent fix sooner.
+
 ## AI CLI misuse in project code
 
 ### `aicli.lifecycle.bypass`
@@ -556,6 +572,22 @@ A CI workflow runs an AI coding CLI with permission prompts or the sandbox disab
 This workflow can be started by people outside the project (issues, comments, pull requests from forks) and runs an AI coding CLI with safety checks disabled. Text written by a stranger can instruct the agent, which holds the job's tokens.
 
 *What to do:* Do not combine untrusted triggers with a bypass flag. Require a maintainer action, drop write permissions and secrets, or remove the flag.
+
+### `aicli.ci.untrusted-prompt`
+
+**CI job feeds text written by outsiders to an AI agent** - severity: high - applies to: `scan`
+
+A workflow step runs an AI action or AI coding CLI and puts the text of an issue, pull request, comment or commit message into its prompt or environment. Anyone who can write that text can give the agent instructions ("PromptPwnd"), and the agent acts with the job's token and secrets. High when this file gives the job write permissions, medium otherwise.
+
+*What to do:* Do not pass issue or pull-request text to the agent directly. Run on a maintainer action (a label or an approved review), give the job read-only permissions and no secrets it does not need, and limit the tools the agent may use.
+
+### `ci.secrets-dump`
+
+**Workflow hands every repository secret to one step** - severity: medium - applies to: `scan`
+
+The workflow serialises the whole secrets context (toJSON(secrets)). The Shai-Hulud npm worms add a workflow that does this and sends the result away. Medium for the expression alone, high when the same step also encodes or sends data, critical when the file has the worm's file name.
+
+*What to do:* Pass only the named secrets a step needs. If you did not write this workflow, treat the repository's secrets as stolen: remove the file, rotate every secret and check recent pushes.
 
 ## Live actions (Claude Code hook) and automatic commands
 
@@ -638,6 +670,14 @@ The command launches an AI coding CLI with permission prompts or the sandbox dis
 The command installs or runs an npm or PyPI package (or a pinned version of one) that the OpenSSF Malicious Packages project has confirmed as malicious: typo-squats, stolen-token releases and packages that steal keys or wallets. Their install scripts run at once, before anyone reads the code. The list ships with this tool and is checked on your computer; nothing is sent anywhere.
 
 *What to do:* Do not install it. Check the exact name against the official project page (a typo is the usual cause). If it is already installed, remove it and rotate the tokens and keys on this machine.
+
+### `act.package.cooldown-override`
+
+**Install switches off the wait for new package versions** - severity: medium - applies to: Claude Code hook
+
+The command tells the package manager to skip its release-age gate, the wait that keeps versions published in the last hours or days off your machine. Hijacked releases are usually caught and removed inside that window, so this is exactly when a bad version would get in.
+
+*What to do:* Let the install run with the gate on. If one package really must be newer (an urgent security fix), add only that package to the manager's exclusion list.
 
 ### `act.url.risky`
 

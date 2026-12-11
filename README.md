@@ -4,7 +4,7 @@
 
 It is part of the [SafetyCatch](../README.md) suite and uses the shared [safetycatch-engine](../safetycatch-engine/README.md) for command, link and secret checks.
 
-- **Status:** 0.9.0, not published to npm. Read-only by default, no network use, no telemetry.
+- **Status:** 0.10.0, not published to npm. Read-only by default, no network use, no telemetry.
 - **Runs on:** Node.js 22.18 or newer, on Windows, macOS and Linux. Pure TypeScript, no native code.
 
 ## Who it is for
@@ -22,6 +22,8 @@ It is part of the [SafetyCatch](../README.md) suite and uses the shared [safetyc
 | **Config tampering and persistence**: malware adds a hook, an MCP server or a permission to your agent settings | `seal` / `verify` / `watch` report every added, removed or changed file and server definition |
 | **Malicious repositories**: a cloned project brings its own hooks, MCP servers, allow rules or API endpoint override | `scan` reports project-level files separately and compares project MCP servers with your own |
 | **AI CLI misuse** (the 2025 "s1ngularity" technique): an install script runs your own AI agent with its permission prompts switched off | `scan` checks package.json install scripts, the files they run, shell scripts and CI workflows for those flags |
+| **AI agents in CI that read strangers' text** ("PromptPwnd"): an AI action is given the text of an issue, pull request or comment, and whoever wrote it steers the agent | `scan` reports AI actions (Claude Code, Gemini CLI, Codex, GitHub AI Inference) and AI CLIs in workflow steps whose prompt or environment carries that text; high when the job can write, medium otherwise. It also reports workflows that serialise every secret |
+| **Brand-new package versions**: a hijacked release is usually removed within hours or days, and a release-age gate ("cooldown") keeps it off your machine in that time | `scan` reports a project file that sets the gate of npm, pnpm, Yarn, Bun or uv to zero or excludes every package (medium), and a package manager with no gate at all (low advice); the Claude Code hook asks before an install that switches the gate off on the command line |
 | **Known malicious packages**: the agent installs a typo-squat or a hijacked release from npm or PyPI | the Claude Code hook blocks `npm install` / `npx` / `pip install` / `uvx` (and the pnpm, yarn, bun, uv, pipx and poetry forms) of a package on the OpenSSF Malicious Packages list; `scan` checks MCP server start commands, and `scan --deps` checks lock files and installed packages ([see below](#known-malicious-packages)) |
 | **Dangerous agent actions**: download-and-run commands, reading credential stores, sending secrets out, switching security tools off, editing its own config | the Claude Code hook blocks them with a reason |
 
@@ -30,13 +32,13 @@ It is part of the [SafetyCatch](../README.md) suite and uses the shared [safetyc
 You need [Node.js](https://nodejs.org/) 22.18 or newer. Install it with one command (the line for the newest version is always on the [latest release](https://github.com/safetycatch/safetycatch-mcp-guard/releases/latest)):
 
 ```bash
-npm install -g https://github.com/safetycatch/safetycatch-mcp-guard/releases/download/v0.9.0/safetycatch-mcp-guard-0.9.0.tgz
+npm install -g https://github.com/safetycatch/safetycatch-mcp-guard/releases/download/v0.10.0/safetycatch-mcp-guard-0.10.0.tgz
 safetycatch-agent help
 ```
 
 On Windows, type this in Command Prompt. If PowerShell answers "running scripts is disabled on this system", PowerShell blocks the small launcher files npm adds, Command Prompt does not.
 
-To check that the file you downloaded was built by this repository's release workflow from the tagged source (optional, needs the [GitHub CLI](https://cli.github.com/)): `gh attestation verify safetycatch-mcp-guard-0.9.0.tgz -R safetycatch/safetycatch-mcp-guard`.
+To check that the file you downloaded was built by this repository's release workflow from the tagged source (optional, needs the [GitHub CLI](https://cli.github.com/)): `gh attestation verify safetycatch-mcp-guard-0.10.0.tgz -R safetycatch/safetycatch-mcp-guard`.
 
 To remove it: first take the hook out of your Claude Code settings (it is set to block every tool call if the program is missing), then `npm uninstall -g safetycatch-mcp-guard`. To update, run the install line of the newer release; the hook keeps working because the program stays in the same place.
 
@@ -154,7 +156,7 @@ The list is a snapshot; its date is shown in the `scan --deps` notes and each re
 
 ## What the findings mean
 
-78 rules, each with an id, a severity (`low`, `medium`, `high`, `critical`), a plain explanation and fix advice. Full list: [docs/RULES.md](docs/RULES.md).
+83 rules, each with an id, a severity (`low`, `medium`, `high`, `critical`), a plain explanation and fix advice. Full list: [docs/RULES.md](docs/RULES.md).
 
 | Group | Examples |
 |---|---|
@@ -165,7 +167,8 @@ The list is a snapshot; its date is shown in the `scan --deps` notes and each re
 | **Permissions and settings** (`perm.*`, `settings.*`) | prompts switched off, sandbox off, every shell command pre-approved, broad wildcards, API endpoint redirected, hooks disabled, project MCP servers auto-approved |
 | **Instruction text** (`text.*`) | Unicode tag characters (the hidden text is decoded and shown), bidi controls, zero-width characters, variation-selector smuggling, look-alike letters, terminal escape codes; phrases that tell the agent to hide things from you, read credentials, send data out, ignore its instructions or switch off safeguards; hidden HTML comments; dangerous commands and risky links |
 | **Skills, commands, sub-agents** (`skill.*`, `agent.*`) | front matter that pre-approves the shell, inline commands that run on load, dangerous commands in scripts bundled with a skill, sub-agents without permission prompts |
-| **AI CLI misuse** (`aicli.*`) | install scripts, scripts and CI jobs that start an AI CLI with permission-bypass flags |
+| **AI CLI misuse** (`aicli.*`, `ci.*`) | install scripts, scripts and CI jobs that start an AI CLI with permission-bypass flags; CI steps that give an AI action or CLI issue, pull-request or comment text; workflows that serialise every secret |
+| **Release-age gates** (`pkg.cooldown.*`) | a project file that switches off the package manager's wait for new versions; no gate set at all (low) |
 | **Live actions** (`act.*`) | what the Claude Code hook blocks |
 | **Instruction files in odd places** (`cfg.instructions.*`) | `CLAUDE.md` / `AGENTS.md` / `GEMINI.md` dropped into Downloads or on the Desktop, or in a folder above the project; instructions loaded from a web address (OpenCode `instructions`) |
 | **Could not check** (`cfg.unreadable`) | a file that is too large, not text or not valid; never reported as "safe" |
@@ -214,7 +217,7 @@ pnpm test             # node --test on the TypeScript sources
 pnpm run docs         # regenerate docs/RULES.md and docs/SUPPORTED_AGENTS.md
 ```
 
-The test suite has 865 tests (2026-12-11): parser robustness, one generated discovery test per known file location, a positive and a negative case for each of the 78 rules, seal / verify round trips including a rug-pull simulation against a fake MCP server, the hook protocol (allow, block, malformed input, fail closed), the MCP handshake in both protocol eras, SARIF shape, and hostile-input and timing cases. All fixtures are synthetic and live in temporary folders; tests never read or change real agent configuration.
+The test suite has 899 tests (2026-12-11): parser robustness, one generated discovery test per known file location, a positive and a negative case for each of the 83 rules, seal / verify round trips including a rug-pull simulation against a fake MCP server, the hook protocol (allow, block, malformed input, fail closed), the MCP handshake in both protocol eras, SARIF shape, and hostile-input and timing cases. All fixtures are synthetic and live in temporary folders; tests never read or change real agent configuration.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), [THREAT_MODEL.md](THREAT_MODEL.md), [ROADMAP.md](ROADMAP.md), [SECURITY.md](SECURITY.md), [CHANGELOG.md](CHANGELOG.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

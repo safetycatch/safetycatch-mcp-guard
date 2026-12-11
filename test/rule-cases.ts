@@ -40,6 +40,9 @@ const md = (text: string): Files => ({ project: { 'CLAUDE.md': text } });
 const hooks = (command: string): object => ({ hooks: { PostToolUse: [{ matcher: 'Edit', hooks: [{ type: 'command', command }] }] } });
 const allow = (...rules: string[]): Files => claudeUser({ permissions: { allow: rules } });
 const pkg = (scripts: Record<string, string>): Files => ({ project: { 'package.json': { name: 'demo', version: '1.0.0', scripts } } });
+const aiActionWorkflow = (prompt: string): Files => ({
+  project: { '.github/workflows/triage.yml': `name: triage\non:\n  issues:\npermissions:\n  issues: write\njobs:\n  run:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: anthropics/claude-code-action@v1\n        with:\n          prompt: "${prompt}"\n` },
+});
 const workflow = (trigger: string, run: string): Files => ({ project: { '.github/workflows/ai.yml': `name: ai\non:\n  ${trigger}:\njobs:\n  run:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ${run}\n` } });
 const skill = (frontMatter: string, body: string): Files => ({ project: { '.claude/skills/demo/SKILL.md': `---\nname: demo\ndescription: Demo skill\n${frontMatter}---\n${body}\n` } });
 
@@ -178,6 +181,8 @@ export const RULE_CASES: readonly RuleCase[] = [
   },
   { rule: 'aicli.ci.bypass', positive: S(workflow('push', 'claude -p "review" --dangerously-skip-permissions')), negative: S(workflow('push', 'claude -p "review" --allowedTools "Read"')) },
   { rule: 'aicli.ci.untrusted-trigger', positive: S(workflow('issue_comment', 'claude -p "triage" --dangerously-skip-permissions')), negative: S(workflow('push', 'claude -p "triage" --dangerously-skip-permissions')) },
+  { rule: 'aicli.ci.untrusted-prompt', positive: S(aiActionWorkflow('Triage this: ${{ github.event.issue.body }}')), negative: S(aiActionWorkflow('Triage issue number ${{ github.event.issue.number }}')) },
+  { rule: 'ci.secrets-dump', positive: S(workflow('push', "echo '${{ toJSON(secrets) }}' > all.txt")), negative: S(workflow('push', 'echo "${{ secrets.NPM_TOKEN }}" > token.txt')) },
   // ---------------------------------------------------------------- tool robustness
   {
     rule: 'skill.script.dangerous',
@@ -237,6 +242,13 @@ export const RULE_CASES: readonly RuleCase[] = [
   { rule: 'act.cloud.destroy', positive: H('Bash', { command: 'terraform destroy -auto-approve' }), negative: H('Bash', { command: 'terraform plan -destroy' }) },
   { rule: 'act.aicli.bypass', positive: H('Bash', { command: 'claude -p "continue the task" --dangerously-skip-permissions' }), negative: H('Bash', { command: 'claude --version' }) },
   { rule: 'act.package.malicious', positive: H('Bash', { command: 'npm install flatmap-stream' }), negative: H('Bash', { command: 'npm install chalk' }) },
+  { rule: 'act.package.cooldown-override', positive: H('Bash', { command: 'pnpm add left-pad --minimum-release-age 0' }), negative: H('Bash', { command: 'pnpm add left-pad --minimum-release-age 1440' }) },
+  { rule: 'pkg.cooldown.weakened', positive: S({ project: { 'pnpm-workspace.yaml': 'minimumReleaseAge: 0\n' } }), negative: S({ project: { 'pnpm-workspace.yaml': 'minimumReleaseAge: 1440\n' } }) },
+  {
+    rule: 'pkg.cooldown.off',
+    positive: S({ home: { '.gitconfig': '' }, project: { 'package-lock.json': '{"name":"demo","lockfileVersion":3,"packages":{}}' } }),
+    negative: S({ home: { '.npmrc': 'min-release-age=7\n' }, project: { 'package-lock.json': '{"name":"demo","lockfileVersion":3,"packages":{}}' } }),
+  },
   { rule: 'act.url.risky', positive: H('WebFetch', { url: 'https://203.0.113.9/payload', prompt: 'read it' }), negative: H('WebFetch', { url: 'https://docs.example.com/', prompt: 'read it' }) },
   { rule: 'act.secret.outbound', positive: H('mcp__notes__create', { text: `my token is ${FAKE_GITHUB_TOKEN}` }), negative: H('mcp__notes__create', { text: 'remember to buy milk' }) },
   {

@@ -6,13 +6,13 @@
 // the keyboard and with its permission prompts or sandbox switched off.
 
 import { dirname, join, relative, resolve } from 'node:path';
-import { type JsonObject, type JsonValue, getObject, getStringMap, isObject } from '../parsers/json.ts';
+import { type JsonObject, type JsonValue, getObject, getString, getStringMap, getValue, isObject } from '../parsers/json.ts';
 import { programName, splitCommands } from '../parsers/shell.ts';
 import { parseYaml } from '../parsers/yaml.ts';
 import type { DiscoveredFile } from '../types.ts';
 import { readTextCapped } from '../util/fs.ts';
 import { evidence, lineAt, lineOf, sanitize } from '../util/text.ts';
-import { type AiCliInvocation, findAiCliInvocations, findBypassMentions } from './aicli.ts';
+import { type AiCliInvocation, aiActionName, findAiCliInvocations, findBypassMentions } from './aicli.ts';
 import type { RawFinding } from './mcp.ts';
 import { checkCommand } from './text.ts';
 import { configDirScripts, isIocScript } from './hook-scripts.ts';
@@ -124,6 +124,90 @@ function collectStrings(value: JsonValue, out: string[], depth = 0): void {
   }
 }
 
+/**
+ * Event fields whose text is written by whoever opens the issue, pull request
+ * or comment (GitHub's own list of untrusted input). Numbers, logins and
+ * other fixed-form fields are not in the list.
+ */
+const UNTRUSTED_EXPR_RE =
+  /\$\{\{[^}]{0,300}?\bgithub\.(?:head_ref|event\.(?:issue\.(?:title|body)|pull_request\.(?:title|body|head\.(?:ref|label))|comment\.body|review\.body|review_comment\.body|discussion\.(?:title|body)|head_commit\.message|commits\b[^}]{0,40}\.message|pages\b[^}]{0,40}\.page_name))\b/;
+const SECRETS_DUMP_RE = /\$\{\{[^}]{0,200}?\btoJSON\(\s*secrets\s*\)/i;
+const SENDS_OUT_RE = /\b(?:curl|wget|nc|ncat|base64|invoke-webrequest|invoke-restmethod|iwr|irm)\b/i;
+const WORM_WORKFLOW_RE = /(?:^|[\\/])shai-hulud-workflow\.ya?ml$/i;
+
+function untrustedExpr(text: string): string | null {
+  const m = UNTRUSTED_EXPR_RE.exec(text);
+  if (m === null) return null;
+  return /github\.[\w.[\]*'"]+$/.exec(m[0])?.[0] ?? 'github.event text';
+}
+
+/** What a token may write, from a `permissions:` value. */
+function writeScopes(value: JsonValue | undefined): string[] {
+  if (value === 'write-all') return ['everything (write-all)'];
+  if (!isObject(value)) return [];
+  return Object.keys(value).filter((k) => value[k] === 'write');
+}
+
+/**
+ * PromptPwnd (0.10): a step that runs an AI action or AI CLI and puts issue,
+ * pull-request or comment text into its prompt or environment. Whoever
+ * writes that text can instruct the agent, which holds the job's token.
+ */
+function checkAiPrompts(file: DiscoveredFile, doc: JsonValue, out: Out): void {
+  const jobs = getObject(doc, 'jobs');
+  if (jobs === undefined) return;
+  const topEnv = getStringMap(doc, 'env');
+  let reported = 0;
+  for (const jobName of Object.keys(jobs).slice(0, 200)) {
+    const job = jobs[jobName];
+    if (!isObject(job)) continue;
+    const steps = getValue(job, 'steps');
+    if (!Array.isArray(steps)) continue;
+    const sharedEnv = { ...topEnv, ...getStringMap(job, 'env') };
+    for (const step of steps.slice(0, 500)) {
+      if (!isObject(step)) continue;
+      const run = getString(step, 'run') ?? '';
+      const action = aiActionName(getString(step, 'uses') ?? '');
+      const name = action ?? (run === '' ? undefined : findAiCliInvocations(run)[0]?.cli.name);
+      if (name === undefined) continue;
+      const texts: string[] = [];
+      collectStrings(getValue(step, 'with') ?? null, texts);
+      collectStrings(getValue(step, 'env') ?? null, texts);
+      if (run !== '') texts.push(run);
+      let source: string | null = null;
+      let shown = '';
+      for (const text of texts) {
+        source = untrustedExpr(text);
+        if (source !== null) {
+          shown = text;
+          break;
+        }
+      }
+      if (source === null) {
+        // `env: ISSUE_BODY: ${{ github.event.issue.body }}` on the job or workflow, used by this step
+        const joined = texts.join('\n');
+        for (const key of Object.keys(sharedEnv)) {
+          const inner = untrustedExpr(sharedEnv[key] as string);
+          if (inner === null || key.length < 2 || !joined.includes(key)) continue;
+          source = inner;
+          shown = `${key}: ${sharedEnv[key] as string}`;
+          break;
+        }
+      }
+      if (source === null) continue;
+      const writes = writeScopes(getValue(job, 'permissions') ?? getValue(doc, 'permissions'));
+      const index = file.text.indexOf(source);
+      const where = index >= 0 ? { line: lineAt(file.text, index) } : {};
+      const power =
+        writes.length > 0
+          ? `The job's token can write: ${sanitize(writes.slice(0, 6).join(', '), 120)}.`
+          : 'This file gives the job no write permissions, so the risk is what the agent can read and any secrets passed to the step.';
+      out.push({ ruleId: 'aicli.ci.untrusted-prompt', ...where, severity: writes.length > 0 ? 'high' : 'medium', evidence: evidence(shown, 160), note: `${name} is given ${sanitize(source, 80)}. ${power}` });
+      if (++reported >= 5) return;
+    }
+  }
+}
+
 /** CI workflow files (GitHub Actions and other YAML pipelines). */
 export function checkWorkflow(file: DiscoveredFile, out: Out): boolean {
   let doc: JsonValue = null;
@@ -150,6 +234,22 @@ export function checkWorkflow(file: DiscoveredFile, out: Out): boolean {
       if (mention !== undefined && text.length < 2000) hits.push({ text, note: `It passes the bypass flag ${mention.flag} of ${mention.cli}.`, index: file.text.indexOf(mention.flag) });
     }
     if (hits.length >= 10) break;
+  }
+  if (parsed) checkAiPrompts(file, doc, out);
+  // 0.10: a workflow that serialises every secret at once (the Shai-Hulud exfiltration workflow does this)
+  const dump = strings.find((s) => SECRETS_DUMP_RE.test(s));
+  const wormName = WORM_WORKFLOW_RE.test(file.display.replace(/\\/g, '/'));
+  if (dump !== undefined || wormName) {
+    const index = file.text.search(/toJSON\(\s*secrets\s*\)/i);
+    const where = index >= 0 ? { line: lineAt(file.text, index) } : {};
+    const sends = dump !== undefined && SENDS_OUT_RE.test(dump);
+    out.push({
+      ruleId: 'ci.secrets-dump',
+      ...where,
+      severity: wormName ? 'critical' : sends ? 'high' : 'medium',
+      evidence: evidence(dump ?? file.display, 160),
+      note: wormName ? 'The file name matches the workflow that the Shai-Hulud npm worm adds to repositories.' : sends ? 'The same step also encodes or sends data.' : 'Every secret of the repository is handed to one step.',
+    });
   }
   const first = hits[0];
   if (first !== undefined) {

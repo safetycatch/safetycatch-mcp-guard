@@ -4,6 +4,26 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-11
+
+Two more items from the audit against 2025-2026 attacks: AI agents in CI that read text written by strangers, and release-age gates.
+
+### Added
+
+- **AI actions and CLIs in CI that are given outsiders' text** (`aicli.ci.untrusted-prompt`). A workflow step that uses `anthropics/claude-code-action`, `anthropics/claude-code-base-action`, `google-github-actions/run-gemini-cli`, `openai/codex-action` or `actions/ai-inference`, or starts a known AI CLI in `run:`, and whose inputs, environment or script carry the title or body of an issue, pull request, comment, review or discussion, a commit message or the head branch name. This is the "PromptPwnd" pattern Aikido described: whoever writes the text instructs the agent. Text passed through a job-level or workflow-level `env:` variable is followed when the step uses the variable. High when the file gives the job write permissions, medium otherwise. Number and login fields are not reported. The action names were checked against each repository's `action.yml` on 2026-12-11.
+- **Workflows that serialise every secret** (`ci.secrets-dump`): `toJSON(secrets)` is medium alone, high when the same step also encodes or sends data, and critical for the file name `shai-hulud-workflow.yml` that the npm worm adds.
+- **Release-age gates** ("dependency cooldown"). `scan` now reads `.npmrc`, `pnpm-workspace.yaml`, `.yarnrc.yml`, `bunfig.toml`, `uv.toml` and `pyproject.toml` at the top of the project:
+  - `pkg.cooldown.weakened` (medium): a project file sets the gate to zero, switches it off, or excludes every package. Project files override your own settings.
+  - `pkg.cooldown.off` (low, advice): a lock file of npm, an older pnpm (before 11), an older Yarn (before 4.15) or uv is present and no gate is set in the project, in your home folder or in the environment. pnpm and Yarn are only reported when `packageManager` in package.json states the old version; Bun is never reported as "not set", because its two documentation pages disagree on the default.
+  - `act.package.cooldown-override` (medium, the hook asks): an install with `--minimum-release-age 0`, `--min-release-age=0` or Yarn's `--no-time-gate`.
+  - Setting names, units and defaults were read in the npm, pnpm, Yarn, Bun and uv documentation on 2026-12-11; the links are in `src/rules/cooldown.ts`.
+- 34 new tests (899); 83 rules.
+
+### Limits
+
+- Only direct use is seen: text that an earlier step writes to a file or to a step output, and the AI step then reads, is not followed. Actions that read the issue themselves by design (a mention trigger) are not reported.
+- The npm command-line form `--min-release-age` follows npm's general "every setting is also a flag" rule; npm's documentation does not list it separately.
+
 ## [0.9.0] - 2026-12-11
 
 Changes from an audit of the tool against 2025-2026 attacks (the npm worms Mini Shai-Hulud and ChainDrop, and the current Claude Code hook types).
