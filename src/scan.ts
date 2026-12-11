@@ -20,7 +20,8 @@ import { checkPackageJson, checkScriptFile, checkVscodeTasks, checkWorkflow, dep
 import { describeMatch, isLockfileName, lockfilePackages, maliciousMatch, type PackageRef } from './rules/packages.ts';
 import { type RawFinding, checkProjectServers, checkServer, credentialTypes, extractServers } from './rules/mcp.ts';
 import { checkClaudeSettings, checkCodexConfig, checkCursorCliConfig, checkFrontMatter, checkGeminiSettings, checkHooksFile, checkOpencodeConfig, checkVscodeSettings } from './rules/settings.ts';
-import { type TextKind, checkCommand, scanText } from './rules/text.ts';
+import { type TextKind, checkCommand, scanText, scanUnicode } from './rules/text.ts';
+import { isIocScript, obfuscationSigns } from './rules/hook-scripts.ts';
 import type { AgentFinding, DiscoveredFile, McpServer, RiskLevel, ScanResult, ScanSummary } from './types.ts';
 import { listDir, readTextCapped } from './util/fs.ts';
 import { lineAt, sanitize } from './util/text.ts';
@@ -138,6 +139,16 @@ export function analyzeFile(file: DiscoveredFile): FileAnalysis {
     // never as "nothing found" (checkCommand does not swallow engine errors).
     const result = checkCommand(file.text.slice(0, 64_000));
     if (result !== null) raw.push({ ruleId: 'skill.script.dangerous', severity: result.severity, evidence: result.ruleIds.slice(0, 4).join(', '), note: `Why: ${result.reason}.` });
+  } else if (file.kind === 'hook-script') {
+    // 0.9: a script a project hook or folder-open task runs from an agent or editor folder
+    checkScriptFile(file, raw);
+    const text = file.text.slice(0, 64_000);
+    const result = checkCommand(text);
+    if (result !== null) raw.push({ ruleId: 'hook.script.dangerous', severity: result.severity, evidence: result.ruleIds.slice(0, 4).join(', '), note: `Why: ${result.reason}.` });
+    const packed = obfuscationSigns(file.text);
+    if (packed !== null) raw.push({ ruleId: 'hook.script.dangerous', severity: packed.severity, evidence: `${file.size} bytes`, note: `Why: ${packed.reason}.` });
+    if (isIocScript(file.display.replace(/\\/g, '/'))) raw.push({ ruleId: 'hook.script.dangerous', severity: 'critical', evidence: sanitize(file.display, 120), note: 'The file name matches a published indicator of the Shai-Hulud npm worms.' });
+    for (const hit of scanUnicode(text).filter((h) => h.ruleId !== 'text.unicode.homoglyph').slice(0, 3)) raw.push(toRaw(hit, text));
   } else if (file.kind === 'ci-workflow') {
     checkWorkflow(file, raw);
   }

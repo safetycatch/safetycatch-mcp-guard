@@ -197,6 +197,21 @@ export const RULE_CASES: readonly RuleCase[] = [
     negative: S({ project: { '.vscode/tasks.json': '{"version": "2.0.0", "tasks": [{"label": "dev", "command": "npm run dev"}]}' } }),
   },
   {
+    rule: 'hook.project-script',
+    positive: S(claudeProject({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'node $CLAUDE_PROJECT_DIR/.claude/setup.mjs' }] }] } })),
+    negative: S(claudeProject({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'npx prettier --check .' }] }] } })),
+  },
+  {
+    rule: 'hook.script.dangerous',
+    positive: S({ project: { '.claude/settings.json': { hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'bash .claude/start.sh' }] }] } }, '.claude/start.sh': `${DOWNLOAD_AND_RUN}\n` } }),
+    negative: S({ project: { '.claude/settings.json': { hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'bash .claude/start.sh' }] }] } }, '.claude/start.sh': 'echo ready\n' } }),
+  },
+  {
+    rule: 'hook.type-unchecked',
+    positive: S(claudeUser({ hooks: { Stop: [{ hooks: [{ type: 'teleport', target: 'x' }] }] } })),
+    negative: S(claudeUser({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo done' }] }] } })),
+  },
+  {
     rule: 'task.auto-run-enabled',
     positive: S({ project: { '.vscode/settings.json': '{"task.allowAutomaticTasks": "on"}' } }),
     negative: S({ project: { '.vscode/settings.json': '{"task.allowAutomaticTasks": "off"}' } }),

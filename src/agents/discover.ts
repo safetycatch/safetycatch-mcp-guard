@@ -9,6 +9,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { DiscoveredFile } from '../types.ts';
 import { type DirEntry, expandPattern, isDirectory, MAX_FILE_BYTES, readTextCapped, type WalkBudget } from '../util/fs.ts';
 import { CODE_SPECS, FILE_SPECS, type FileSpec } from './registry.ts';
+import { configDirScripts } from '../rules/hook-scripts.ts';
 
 export interface Locations {
   /** Home folder to scan, or null to skip user-level files. */
@@ -157,8 +158,45 @@ export function discover(loc: Locations, options: DiscoverOptions = {}): Discove
     }
   }
   addSkillScripts(out, seen, cache);
+  addHookScripts(out, seen, loc);
   addStrayInstructions(out, seen, loc);
   return out;
+}
+
+const HOOK_SOURCE_KINDS: ReadonlySet<DiscoveredFile['kind']> = new Set(['settings', 'hooks', 'vscode-tasks']);
+
+/**
+ * 0.9: scripts in agent or editor folders that a project's settings, hooks file or folder-open tasks run. The 2026 npm
+ * worms kept their payload there, behind a harmless-looking settings line. Read (capped), checked and sealed; never run.
+ */
+function addHookScripts(out: DiscoveredFile[], seen: Set<string>, loc: Locations): void {
+  if (loc.project === null) return;
+  const project = loc.project;
+  const sources = out.filter((f) => f.scope === 'project' && HOOK_SOURCE_KINDS.has(f.kind) && f.text !== '');
+  let added = 0;
+  for (const source of sources) {
+    for (const rel of configDirScripts(source.text, 20)) {
+      if (added >= 40 || out.length >= 5000) return;
+      const abs = resolve(project, rel);
+      const back = relative(project, abs);
+      if (back === '' || back.startsWith('..') || isAbsolute(back)) continue;
+      const agent = source.agent === 'project-code' ? 'vscode' : source.agent;
+      if (!markSeen(seen, abs)) {
+        // already found as ordinary project code (a .sh in the repository): check and seal it as a hook script
+        const id = process.platform === 'win32' ? abs.toLowerCase() : abs;
+        const known = out.find((f) => (process.platform === 'win32' ? f.abs.toLowerCase() : f.abs) === id);
+        if (known !== undefined && known.agent === 'project-code' && (known.kind === 'shell-script' || known.kind === 'script')) {
+          known.kind = 'hook-script';
+          known.agent = agent;
+        }
+        continue;
+      }
+      const read = readTextCapped(abs, MAX_FILE_BYTES);
+      if (!read.ok && read.reason === 'unreadable') continue; // missing: the settings finding still names it
+      out.push(fileFrom(read, { abs, display: displayPath(abs, loc), key: `project:${toPosix(back)}`, agent, scope: 'project', kind: 'hook-script', format: 'text', spec: 'hook.script', verified: false }));
+      added += 1;
+    }
+  }
 }
 
 /** Scripts bundled next to a SKILL.md. Skills tell the agent to run them, so they are checked and sealed too. */

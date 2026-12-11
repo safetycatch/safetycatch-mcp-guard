@@ -4,6 +4,22 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-11
+
+Changes from an audit of the tool against 2025-2026 attacks (the npm worms Mini Shai-Hulud and ChainDrop, and the current Claude Code hook types).
+
+### Added
+
+- **Scripts that project hooks and tasks run from agent folders** (`hook.project-script`, high; critical for the published worm file names `setup_bun.js`, `bun_environment.js` and `router_runtime.js`). Mini Shai-Hulud (April-May 2026) added a SessionStart hook to `.claude/settings.json` that runs a script stored next to it, and ChainDrop (August 2026) did the same with a folder-open task in `.vscode/tasks.json`. Until now these were only `hook.project-defined` or `task.folder-open` (medium), and the script itself was never read.
+  - The script (in `.claude`, `.vscode`, `.cursor`, `.gemini`, `.codex`, `.windsurf`, `.kiro`, `.opencode` or `.github/hooks`) is now read (capped, never run), checked with the engine's command rules and for hidden Unicode, and **sealed**, so a later change shows up in `verify`.
+  - `hook.script.dangerous` (high, or the engine's level): the script downloads and runs code, sends files away, holds a large encoded block, or is packed onto huge lines; critical when it decodes such a block and runs it.
+- **Every hook type is looked at** (`hook.type-unchecked`, medium). Claude Code hooks can be `prompt`, `agent` and `mcp_tool` as well as `command` and `http`. Prompt and agent hook text is now checked for injected instructions, a project `mcp_tool` hook is reported, and a type the tool does not know is reported instead of being skipped silently.
+
+### Changed
+
+- **Unpinned installs of a name with an open-ended malicious range are blocked.** The OpenSSF list has 506 npm names whose entry says "every release from version X on" with no fixed version (mostly copies of company-internal names). `npm install name`, `name@latest` or a range that can reach X (`^`, `~`, `>=`, `*`, `2.x`; a range the tool cannot read counts) now match; pins and ranges that stay below X do not. PyPI bare names and specifiers without an upper bound below X are treated the same way.
+- README status line said 0.1.0; the roadmap still called its next section 0.2.
+
 ## [0.8.0] - 2026-12-10
 
 ### Added

@@ -18,11 +18,18 @@ export interface PackageRef {
   name: string;
   /** Exact version when the command pins one, else undefined. */
   version?: string | undefined;
+  /**
+   * 0.9: what was asked for when no exact version is pinned: "" for a bare name (the registry picks the latest),
+   * else the range text ("^6", ">=2"). Undefined for exact pins and lock files.
+   */
+  range?: string | undefined;
 }
 
 export interface MaliciousMatch extends PackageRef {
   /** True when every version of the name is listed. */
   every: boolean;
+  /** 0.9: the install is not pinned and the list names every release from `from` on (no fixed version). */
+  openFrom?: string | undefined;
 }
 
 /** Cheap pre-filter on any text (raw hook input included): could it name a package install or run? */
@@ -85,7 +92,7 @@ export function parseNpmSpec(specIn: string): PackageRef | null {
   const range = m[2];
   if (range !== undefined && /[:/]/.test(range)) return null; // git, github:, file:, URLs
   const version = range !== undefined && EXACT_NPM_VERSION_RE.test(range) ? range.replace(/^v/, '') : undefined;
-  return { ecosystem: 'npm', name, version };
+  return version !== undefined ? { ecosystem: 'npm', name, version } : { ecosystem: 'npm', name, version, range: range ?? '' };
 }
 
 /** A PyPI requirement ("name", "name==1.0", "name[extra]>=1", "name @ url"); null for paths and URLs. */
@@ -98,7 +105,9 @@ export function parsePypiSpec(specIn: string): PackageRef | null {
   const rest = (m[2] as string).trim();
   if (rest.startsWith('@')) return null; // direct URL reference
   const pin = /^===?\s*([A-Za-z0-9][A-Za-z0-9.+!_-]*)\s*(?:;.*)?$/.exec(rest);
-  return { ecosystem: 'pypi', name: normalizePypi(m[1] as string), version: pin?.[1] };
+  const ref: PackageRef = { ecosystem: 'pypi', name: normalizePypi(m[1] as string), version: pin?.[1] };
+  if (pin === null) ref.range = rest.replace(/\s*;.*$/, '');
+  return ref;
 }
 
 const NPM_INSTALL_CMDS = new Set(['install', 'i', 'add', 'in', 'ins', 'inst', 'insta', 'instal', 'isnt', 'isnta', 'isntal', 'isntall', 'update', 'up', 'upgrade']);
@@ -242,19 +251,82 @@ export function versionListed(version: string, listed: readonly string[]): boole
   return false;
 }
 
-/** The OpenSSF report for a package, if any. Every-version names always match; others only when pinned to a listed version. */
-export function maliciousMatch(ref: PackageRef): MaliciousMatch | null {
-  const db = maliciousDb();
+/** Lowest and (exclusive) highest version an npm range can resolve to; undefined when the range is not understood. */
+function npmRangeBounds(rangeIn: string): { low: string; high?: string } | undefined {
+  const range = rangeIn.trim().toLowerCase();
+  if (range === '' || range === '*' || range === 'x' || range === 'latest' || range === 'next') return { low: '0' };
+  if (range.includes('||') || /\s-\s/.test(range)) return undefined;
+  const m = /^(\^|~|>=|>|<=|<|=)?\s*v?(\d+|x|\*)(?:\.(\d+|x|\*))?(?:\.(\d+|x|\*))?(?:-[\w.-]+)?$/.exec(range.split(/\s+/)[0] ?? '');
+  if (m === null) return undefined;
+  const op = m[1] ?? '';
+  const num = (x: string | undefined): number | undefined => (x === undefined || x === 'x' || x === '*' ? undefined : Number(x));
+  const [maj, min, pat] = [num(m[2]), num(m[3]), num(m[4])];
+  if (maj === undefined) return { low: '0' };
+  const low = `${maj}.${min ?? 0}.${pat ?? 0}`;
+  if (op === '>' || op === '>=') return { low };
+  if (op === '<' || op === '<=') return { low: '0', high: op === '<' ? low : `${maj}.${min ?? 0}.${(pat ?? 0) + 1}` };
+  if (op === '~') return { low, high: min === undefined ? `${maj + 1}.0.0` : `${maj}.${min + 1}.0` };
+  if (op === '^' || min === undefined || pat === undefined) {
+    // caret, and partial versions such as "6" or "6.1" (which mean 6.x and 6.1.x)
+    if (op !== '^') return { low, high: min === undefined ? `${maj + 1}.0.0` : `${maj}.${min + 1}.0` };
+    if (maj > 0) return { low, high: `${maj + 1}.0.0` };
+    if ((min ?? 0) > 0) return { low, high: `0.${(min ?? 0) + 1}.0` };
+    return { low, high: `0.0.${(pat ?? 0) + 1}` };
+  }
+  return undefined;
+}
+
+/** Upper bound of a PyPI specifier set ("<3", "<=2.1", "~=2.1", "==2.*"); none means it can reach the latest release. */
+function pypiRangeBounds(range: string): { low: string; high?: string } | undefined {
+  const lt = /<(=?)\s*(\d+(?:\.\d+)*)/.exec(range);
+  if (lt !== null) {
+    const v = lt[2] as string;
+    return { low: '0', high: lt[1] === '=' ? `${v}.0.0.1` : v };
+  }
+  const compat = /~=\s*(\d+)(?:\.(\d+))?/.exec(range);
+  if (compat !== null) return compat[2] === undefined ? { low: '0' } : { low: '0', high: `${Number(compat[1]) + 1}` };
+  const wild = /==\s*(\d+)\.\*/.exec(range);
+  if (wild !== null) return { low: '0', high: `${Number(wild[1]) + 1}` };
+  return { low: '0' };
+}
+
+/**
+ * The first open-ended listed range ("from..") an unpinned install could land in, if any. A list entry without a fixed
+ * version means every release from `from` on is malicious, so the version the registry serves today may be one of them
+ * (ChainDrop, August 2026: the hijacked release was the served "latest" for hours). Ranges that cannot be read count.
+ */
+function openEndedHit(ref: PackageRef, listed: readonly string[]): string | undefined {
+  if (ref.range === undefined) return undefined;
+  const bounds = ref.ecosystem === 'npm' ? npmRangeBounds(ref.range) : pypiRangeBounds(ref.range);
+  for (const item of listed) {
+    const dots = item.indexOf('..');
+    if (dots < 0 || item.length !== dots + 2) continue;
+    const from = item.slice(0, dots);
+    if (bounds === undefined || bounds.high === undefined || compareVersions(from, bounds.high) < 0) return from;
+  }
+  return undefined;
+}
+
+/**
+ * The OpenSSF report for a package, if any. Every-version names always match; others when pinned to a listed version,
+ * or (0.9) when the install is unpinned and the name has an open-ended listed range.
+ */
+export function maliciousMatch(ref: PackageRef, db: Pick<ReturnType<typeof maliciousDb>, 'npm' | 'pypi'> = maliciousDb()): MaliciousMatch | null {
   const table = db[ref.ecosystem];
   if (table.isEvery(ref.name)) return { ...ref, every: true };
   const listed = table.listed(ref.name);
-  if (listed !== undefined && ref.version !== undefined && versionListed(ref.version, listed)) return { ...ref, every: false };
-  return null;
+  if (listed === undefined) return null;
+  if (ref.version !== undefined) return versionListed(ref.version, listed) ? { ...ref, every: false } : null;
+  const from = openEndedHit(ref, listed);
+  return from === undefined ? null : { ...ref, every: false, openFrom: from };
 }
 
 /** A one-line description for a finding. */
 export function describeMatch(m: MaliciousMatch): string {
   const eco = m.ecosystem === 'npm' ? 'npm' : 'PyPI';
+  if (m.openFrom !== undefined) {
+    return `${m.ecosystem === 'npm' ? 'npm' : 'PyPI'} package "${m.name}" has releases from ${m.openFrom} on listed as malicious, with no fixed version, and this install does not pin a version, so it can get one of them. Pin a version older than ${m.openFrom} after checking the list (https://osv.dev/list?ecosystem=${m.ecosystem === 'npm' ? 'npm' : 'PyPI'}&q=${encodeURIComponent(m.name)}).`;
+  }
   const which = m.every ? `"${m.name}" (every version)` : `"${m.name}" version ${m.version ?? ''}`;
   return `${eco} package ${which} is a confirmed malicious package in the OpenSSF Malicious Packages list (https://osv.dev/list?ecosystem=${m.ecosystem === 'npm' ? 'npm' : 'PyPI'}&q=${encodeURIComponent(m.name)}).`;
 }

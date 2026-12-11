@@ -4,7 +4,7 @@
 
 It is part of the [SafetyCatch](../README.md) suite and uses the shared [safetycatch-engine](../safetycatch-engine/README.md) for command, link and secret checks.
 
-- **Status:** 0.1.0, not published to npm. Read-only by default, no network use, no telemetry.
+- **Status:** 0.9.0, not published to npm. Read-only by default, no network use, no telemetry.
 - **Runs on:** Node.js 22.18 or newer, on Windows, macOS and Linux. Pure TypeScript, no native code.
 
 ## Who it is for
@@ -30,13 +30,13 @@ It is part of the [SafetyCatch](../README.md) suite and uses the shared [safetyc
 You need [Node.js](https://nodejs.org/) 22.18 or newer. Install it with one command (the line for the newest version is always on the [latest release](https://github.com/safetycatch/safetycatch-mcp-guard/releases/latest)):
 
 ```bash
-npm install -g https://github.com/safetycatch/safetycatch-mcp-guard/releases/download/v0.8.0/safetycatch-mcp-guard-0.8.0.tgz
+npm install -g https://github.com/safetycatch/safetycatch-mcp-guard/releases/download/v0.9.0/safetycatch-mcp-guard-0.9.0.tgz
 safetycatch-agent help
 ```
 
 On Windows, type this in Command Prompt. If PowerShell answers "running scripts is disabled on this system", PowerShell blocks the small launcher files npm adds, Command Prompt does not.
 
-To check that the file you downloaded was built by this repository's release workflow from the tagged source (optional, needs the [GitHub CLI](https://cli.github.com/)): `gh attestation verify safetycatch-mcp-guard-0.8.0.tgz -R safetycatch/safetycatch-mcp-guard`.
+To check that the file you downloaded was built by this repository's release workflow from the tagged source (optional, needs the [GitHub CLI](https://cli.github.com/)): `gh attestation verify safetycatch-mcp-guard-0.9.0.tgz -R safetycatch/safetycatch-mcp-guard`.
 
 To remove it: first take the hook out of your Claude Code settings (it is set to block every tool call if the program is missing), then `npm uninstall -g safetycatch-mcp-guard`. To update, run the install line of the newer release; the hook keeps working because the program stays in the same place.
 
@@ -146,7 +146,7 @@ When you have looked at a finding and decided it is fine, write it down in an ig
 
 AI agents run `npm install` and `pip install` without anyone reading the package name, and a typo-squat's install script runs at once. The tool ships a copy of the [OpenSSF Malicious Packages](https://github.com/ossf/malicious-packages) list (about 225,000 npm and 12,000 PyPI names, plus the exact versions of hijacked releases such as `chalk` 5.6.1 or `@solana/web3.js` 1.95.6 to 1.95.7) and checks it on your computer; nothing is looked up online.
 
-- **Hook** (`act.package.malicious`, critical): blocks a command that installs or runs a listed package: `npm install`/`i`/`add`, `npx`, `npm exec`, `npm create`, `pnpm add`/`dlx`, `yarn add`/`dlx`, `bun add`, `bunx`, `pip install`, `python -m pip install`, `uv add`, `uv pip install`, `uv tool install`, `uvx`, `pipx install`/`run`, `poetry add`, `pdm add`. A name that is malicious in every version is blocked whatever the version; a hijacked release only when the command pins that version (`npm install chalk` is fine, `npm install chalk@5.6.1` is blocked), because the registry no longer serves the bad release.
+- **Hook** (`act.package.malicious`, critical): blocks a command that installs or runs a listed package: `npm install`/`i`/`add`, `npx`, `npm exec`, `npm create`, `pnpm add`/`dlx`, `yarn add`/`dlx`, `bun add`, `bunx`, `pip install`, `python -m pip install`, `uv add`, `uv pip install`, `uv tool install`, `uvx`, `pipx install`/`run`, `poetry add`, `pdm add`. A name that is malicious in every version is blocked whatever the version; a hijacked release when the command pins that version (`npm install chalk` is fine, `npm install chalk@5.6.1` is blocked), because the registry no longer serves the bad release. Since 0.9, when the list says every release from some version on is malicious (no fixed version yet), an unpinned install or a range that can reach it (`npm install pkg`, `pkg@^2`) is blocked too: during the ChainDrop worm (August 2026) the hijacked release was the one npm served for hours.
 - **`scan`**: MCP servers started with a listed package (`npx -y <package>`, `uvx <package>`).
 - **`scan --deps`**: `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock` (classic and Berry), `bun.lock`, `requirements*.txt`, `poetry.lock`, `uv.lock`, `pdm.lock` and `Pipfile.lock` at the top of the project, and the packages installed in `node_modules`: "am I already affected?".
 
@@ -154,7 +154,7 @@ The list is a snapshot; its date is shown in the `scan --deps` notes and each re
 
 ## What the findings mean
 
-75 rules, each with an id, a severity (`low`, `medium`, `high`, `critical`), a plain explanation and fix advice. Full list: [docs/RULES.md](docs/RULES.md).
+78 rules, each with an id, a severity (`low`, `medium`, `high`, `critical`), a plain explanation and fix advice. Full list: [docs/RULES.md](docs/RULES.md).
 
 | Group | Examples |
 |---|---|
@@ -214,7 +214,7 @@ pnpm test             # node --test on the TypeScript sources
 pnpm run docs         # regenerate docs/RULES.md and docs/SUPPORTED_AGENTS.md
 ```
 
-The test suite has 841 tests (2026-12-10): parser robustness, one generated discovery test per known file location, a positive and a negative case for each of the 75 rules, seal / verify round trips including a rug-pull simulation against a fake MCP server, the hook protocol (allow, block, malformed input, fail closed), the MCP handshake in both protocol eras, SARIF shape, and hostile-input and timing cases. All fixtures are synthetic and live in temporary folders; tests never read or change real agent configuration.
+The test suite has 865 tests (2026-12-11): parser robustness, one generated discovery test per known file location, a positive and a negative case for each of the 78 rules, seal / verify round trips including a rug-pull simulation against a fake MCP server, the hook protocol (allow, block, malformed input, fail closed), the MCP handshake in both protocol eras, SARIF shape, and hostile-input and timing cases. All fixtures are synthetic and live in temporary folders; tests never read or change real agent configuration.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), [THREAT_MODEL.md](THREAT_MODEL.md), [ROADMAP.md](ROADMAP.md), [SECURITY.md](SECURITY.md), [CHANGELOG.md](CHANGELOG.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

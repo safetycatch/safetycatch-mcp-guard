@@ -207,6 +207,41 @@ export const RULES: readonly RuleDef[] = [
     surfaces: ['scan'],
   },
   {
+    // 0.9: Mini Shai-Hulud (April-May 2026) and ChainDrop (August 2026) hid their payload in a script inside .claude/ or
+    // .vscode/ and ran it from a project SessionStart hook or folder-open task.
+    id: 'hook.project-script',
+    severity: 'high',
+    dynamic: true,
+    category: 'hook',
+    title: 'Project hook or task runs a script hidden in an agent folder',
+    explanation:
+      'A settings or tasks file in this project runs a script stored inside an agent or editor folder such as .claude or .vscode, by itself, when a session starts or the folder opens. Normal projects keep their scripts with the code. The npm worms of 2026 hid their code exactly this way, behind a settings line that looks harmless.',
+    fix: 'Do not trust the folder yet. Open the script and read it; if you or your team did not add it, delete the hook or task and the script, then check your npm and GitHub tokens.',
+    surfaces: ['scan'],
+  },
+  {
+    id: 'hook.script.dangerous',
+    severity: 'high',
+    dynamic: true,
+    category: 'hook',
+    title: 'Script run by a project hook looks dangerous or packed',
+    explanation:
+      'A script that a project hook or folder-open task runs matches patterns used by malware (downloading and running code, sending files away), or is packed onto huge lines or encoded blocks so that nobody can read what it does.',
+    fix: 'Do not open this project in an agent or editor that runs it. Delete the script and the hook or task that runs it, and rotate any tokens this computer holds if it already ran.',
+    surfaces: ['scan'],
+  },
+  {
+    id: 'hook.type-unchecked',
+    severity: 'medium',
+    dynamic: true,
+    category: 'hook',
+    title: 'Hook of a type SafetyCatch cannot fully check',
+    explanation:
+      'This hook is not a shell command or web address that SafetyCatch can judge: it has an unknown type, or it calls an MCP tool by itself. It still runs automatically, so it is reported instead of being skipped.',
+    fix: 'Check what the hook does in your agent\'s documentation. Remove it unless you added it on purpose.',
+    surfaces: ['scan'],
+  },
+  {
     id: 'task.auto-run-enabled',
     severity: 'medium',
     category: 'hook',

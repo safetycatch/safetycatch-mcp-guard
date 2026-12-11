@@ -15,6 +15,7 @@ import { evidence, lineAt, lineOf, sanitize } from '../util/text.ts';
 import { type AiCliInvocation, findAiCliInvocations, findBypassMentions } from './aicli.ts';
 import type { RawFinding } from './mcp.ts';
 import { checkCommand } from './text.ts';
+import { configDirScripts, isIocScript } from './hook-scripts.ts';
 
 type Out = RawFinding[];
 
@@ -230,6 +231,11 @@ export function checkVscodeTasks(file: DiscoveredFile, doc: JsonObject, out: Out
     const shown = commands[0] ?? '(no command)';
     const severity = worst !== null && RANK[worst.severity] > RANK.medium ? worst.severity : 'medium';
     out.push({ ruleId: 'task.folder-open', ...where, severity, evidence: evidence(shown, 160), ...(worst !== null ? { note: `Why: ${worst.reason}.` } : {}) });
+    // 0.9: the task runs a script kept in an agent or editor folder (ChainDrop, August 2026)
+    for (const rel of commands.flatMap((c) => configDirScripts(c, 5)).slice(0, 5)) {
+      const ioc = isIocScript(rel);
+      out.push({ ruleId: 'hook.project-script', ...where, evidence: evidence(shown, 160), ...(ioc ? { severity: 'critical' as const, note: `The file name ${sanitize(rel, 80)} matches a published indicator of the Shai-Hulud npm worms.` } : { note: `It runs ${sanitize(rel, 80)}; that file is checked too.` }) });
+    }
   }
 }
 

@@ -1,8 +1,8 @@
 # Roadmap
 
-Where safetycatch-mcp-guard goes after 0.1.0. Items are ordered inside each group by how much they would help ordinary users.
+Where safetycatch-mcp-guard goes after 0.9.0. Items are ordered inside each group by how much they would help ordinary users.
 
-## Next (0.2)
+## Next
 
 - **Hooks for other agents.** Cursor (`beforeShellExecution`, `beforeMCPExecution`, `beforeReadFile` in `hooks.json`), Gemini CLI hooks, Codex CLI hooks and Copilot / VS Code hooks, each behind an adapter that maps the vendor's JSON onto the same decision core, with the contract verified from current documentation as was done for Claude Code.
 - **Faster hook.** Engine 0.1.1 compiles its phrase rules lazily and the launcher turns on Node's compile cache, so a hook call now costs about 30 ms (file tools) to 75 ms (shell commands) on top of starting Node itself (`docs/PERFORMANCE.md`). What is left is mostly Node's own start-up; the remaining options are a Node.js start-up snapshot or a small local helper that stays running.

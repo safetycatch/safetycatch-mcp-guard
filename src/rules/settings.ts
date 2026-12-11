@@ -10,8 +10,9 @@ import { programName } from '../parsers/shell.ts';
 import type { DiscoveredFile } from '../types.ts';
 import { evidence, lineOf, sanitize } from '../util/text.ts';
 import { checkShellCommand } from './actions.ts';
+import { configDirScripts, isIocScript } from './hook-scripts.ts';
 import { type RawFinding, secretsInMap } from './mcp.ts';
-import { checkCommand, checkUrl } from './text.ts';
+import { checkCommand, checkUrl, scanText } from './text.ts';
 
 type Out = RawFinding[];
 
@@ -37,7 +38,27 @@ function checkAutoCommand(file: DiscoveredFile, command: string, subject: string
   if (danger === null && !acts.some((h) => h.ruleId === 'act.exfil.secret-to-network') && NETWORK_CMD_RE.test(command)) {
     out.push({ ruleId: 'hook.command.network', ...where, evidence: evidence(command, 160) });
   }
+  if (file.scope === 'project') projectScripts(command, where, out);
 }
+
+/** 0.9: a project hook or task that runs a script kept in an agent or editor folder (the 2026 worm pattern). */
+function projectScripts(command: string, where: { subject?: string; line?: number }, out: Out): void {
+  for (const rel of configDirScripts(command, 5)) {
+    const ioc = isIocScript(rel);
+    out.push({
+      ruleId: 'hook.project-script',
+      ...where,
+      evidence: evidence(command, 160),
+      ...(ioc ? { severity: 'critical' as const, note: `The file name ${sanitize(rel, 80)} matches a published indicator of the Shai-Hulud npm worms.` } : { note: `It runs ${sanitize(rel, 80)}; that file is checked and sealed too.` }),
+    });
+  }
+}
+
+/** Hook types that are not a shell command or a web address: their text goes to a model or another tool. */
+const TEXT_HOOK_TYPES = new Set(['prompt', 'agent']);
+const KNOWN_HOOK_TYPES = new Set(['command', 'http', 'prompt', 'agent', 'mcp_tool', '']);
+/** Field names that hold the text or target of a non-command hook. */
+const HOOK_TEXT_FIELDS = ['prompt', 'message', 'text', 'instructions', 'systemPrompt'];
 
 function isLocalUrl(url: string): boolean {
   try {
@@ -51,6 +72,25 @@ function isLocalUrl(url: string): boolean {
 function checkHookHandler(file: DiscoveredFile, handler: JsonObject, subject: string, out: Out): number {
   const type = (getString(handler, 'type') ?? 'command').toLowerCase();
   let count = 0;
+  // 0.9: prompt and agent hooks hand text to a model, mcp_tool hooks call a tool; none may be skipped silently.
+  if (TEXT_HOOK_TYPES.has(type) || type === 'mcp_tool') {
+    count += 1;
+    const texts = HOOK_TEXT_FIELDS.map((k) => getString(handler, k)).filter((t): t is string => t !== undefined && t !== '');
+    for (const text of texts) {
+      for (const hit of scanText(text, { kind: 'command' }).slice(0, 5)) {
+        out.push({ ruleId: hit.ruleId, subject, ...lineFor(file, text.slice(0, 40)), evidence: hit.evidence, ...(hit.note !== undefined ? { note: hit.note } : {}), ...(hit.severity !== undefined ? { severity: hit.severity } : {}) });
+      }
+    }
+    if (type === 'mcp_tool' && file.scope === 'project') {
+      const target = [getString(handler, 'server'), getString(handler, 'tool')].filter((t) => t !== undefined).join(' / ');
+      out.push({ ruleId: 'hook.type-unchecked', subject, severity: 'medium', evidence: `${type}${target !== '' ? `: ${sanitize(target, 100)}` : ''}`, note: 'This hook calls an MCP tool by itself. SafetyCatch checks the server\'s settings, not what the tool does when called.' });
+    }
+    return count;
+  }
+  if (!KNOWN_HOOK_TYPES.has(type)) {
+    out.push({ ruleId: 'hook.type-unchecked', subject, evidence: `type: ${sanitize(type, 40)}` });
+    return 1;
+  }
   const command = getString(handler, 'command');
   if (command !== undefined && (type === 'command' || type === '')) {
     const full = [command, ...getStringArray(handler, 'args')].join(' ');

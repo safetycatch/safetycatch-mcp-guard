@@ -2,7 +2,7 @@
 
 <!-- Generated from src/rules/catalog.ts by "pnpm run docs:rules". Do not edit by hand. -->
 
-safetycatch-mcp-guard has 75 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
+safetycatch-mcp-guard has 78 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
 
 Severity scale (shared by the whole SafetyCatch suite): `low`, `medium`, `high`, `critical`. Rules marked *dynamic* take their severity from the engine verdict (`analyzeCommand`, `analyzeUrl`) or from where the file lives (a project file is treated more strictly than your own).
 
@@ -160,6 +160,30 @@ A settings file inside this project defines hooks or helper commands. A cloned r
 The project's .vscode/tasks.json has a task with "runOn": "folderOpen". Once you trust the folder (and allow automatic tasks), VS Code runs this command without asking. Fake job-interview projects use this to install malware the moment you open them.
 
 *What to do:* Read the command before trusting the folder. Remove the "runOn" option unless your team added it on purpose.
+
+### `hook.project-script`
+
+**Project hook or task runs a script hidden in an agent folder** - severity: high (dynamic) - applies to: `scan`
+
+A settings or tasks file in this project runs a script stored inside an agent or editor folder such as .claude or .vscode, by itself, when a session starts or the folder opens. Normal projects keep their scripts with the code. The npm worms of 2026 hid their code exactly this way, behind a settings line that looks harmless.
+
+*What to do:* Do not trust the folder yet. Open the script and read it; if you or your team did not add it, delete the hook or task and the script, then check your npm and GitHub tokens.
+
+### `hook.script.dangerous`
+
+**Script run by a project hook looks dangerous or packed** - severity: high (dynamic) - applies to: `scan`
+
+A script that a project hook or folder-open task runs matches patterns used by malware (downloading and running code, sending files away), or is packed onto huge lines or encoded blocks so that nobody can read what it does.
+
+*What to do:* Do not open this project in an agent or editor that runs it. Delete the script and the hook or task that runs it, and rotate any tokens this computer holds if it already ran.
+
+### `hook.type-unchecked`
+
+**Hook of a type SafetyCatch cannot fully check** - severity: medium (dynamic) - applies to: `scan`
+
+This hook is not a shell command or web address that SafetyCatch can judge: it has an unknown type, or it calls an MCP tool by itself. It still runs automatically, so it is reported instead of being skipped.
+
+*What to do:* Check what the hook does in your agent's documentation. Remove it unless you added it on purpose.
 
 ### `task.auto-run-enabled`
 

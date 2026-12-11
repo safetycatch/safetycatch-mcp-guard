@@ -37,6 +37,7 @@ export type FileKind =
   | 'package-json'
   | 'shell-script'
   | 'skill-script' // a script bundled in a skill folder
+  | 'hook-script' // 0.9: a script in an agent or editor folder that a project hook or folder-open task runs
   | 'ci-workflow'
   | 'vscode-tasks'; // .vscode/tasks.json (tasks that can run when the folder opens)
 
