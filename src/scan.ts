@@ -22,7 +22,7 @@ import { describeMatch, isLockfileName, lockfilePackages, maliciousMatch, type P
 import { type RawFinding, checkProjectServers, checkServer, credentialTypes, extractServers } from './rules/mcp.ts';
 import { checkClaudeSettings, checkCodexConfig, checkCursorCliConfig, checkFrontMatter, checkGeminiSettings, checkHooksFile, checkOpencodeConfig, checkVscodeSettings } from './rules/settings.ts';
 import { type TextKind, checkCommand, scanText, scanUnicode } from './rules/text.ts';
-import { isIocScript, obfuscationSigns } from './rules/hook-scripts.ts';
+import { configDirScripts, isIocScript, obfuscationSigns } from './rules/hook-scripts.ts';
 import type { AgentFinding, DiscoveredFile, McpServer, RiskLevel, ScanResult, ScanSummary } from './types.ts';
 import { listDir, readTextCapped } from './util/fs.ts';
 import { lineAt, sanitize } from './util/text.ts';
@@ -308,6 +308,30 @@ function scanCooldown(loc: Locations, findings: AgentFinding[]): void {
   }
 }
 
+/**
+ * 0.11: one script name that both an agent hook file and a folder-open task of the same project run from an agent
+ * or editor folder. Reported once per name, on the agent file.
+ */
+function plantedConfig(files: readonly DiscoveredFile[], findings: AgentFinding[]): void {
+  const hooks = new Map<string, DiscoveredFile>();
+  const tasks = new Map<string, DiscoveredFile>();
+  for (const file of files) {
+    if (file.scope !== 'project' || file.problem !== undefined) continue;
+    const task = file.kind === 'vscode-tasks';
+    if (task ? !file.text.includes('folderOpen') : (file.kind !== 'settings' && file.kind !== 'hooks') || file.spec.startsWith('vscode.')) continue;
+    const into = task ? tasks : hooks;
+    for (const rel of configDirScripts(file.text, 20)) {
+      const name = (rel.split('/').pop() ?? '').toLowerCase();
+      if (name !== '' && !into.has(name)) into.set(name, file);
+    }
+  }
+  for (const [name, file] of hooks) {
+    const task = tasks.get(name);
+    if (task === undefined) continue;
+    findings.push(makeFinding(file, { ruleId: 'worm.planted-config', subject: sanitize(name, 60), evidence: sanitize(`${name}: started from ${file.display} and from ${task.display}`, 200) }));
+  }
+}
+
 /** Scan with locations that were already resolved. */
 export function scanLocations(loc: Locations, options: { includeCode?: boolean | undefined; deps?: boolean | undefined } = {}): ScanResult {
   const files = discover(loc, { includeCode: options.includeCode !== false });
@@ -329,6 +353,7 @@ export function scanLocations(loc: Locations, options: { includeCode?: boolean |
   } else if (loc.project !== null && servers.some((s) => s.scope === 'project')) {
     notes.push(MSG.noteNoComparison);
   }
+  plantedConfig(files, findings);
   if (options.includeCode !== false) scanCooldown(loc, findings);
   if (options.deps === true) scanDependencies(loc, findings, notes);
   if (loc.home === null) notes.push(MSG.noteNoHome);

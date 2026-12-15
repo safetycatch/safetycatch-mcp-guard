@@ -2,7 +2,7 @@
 
 <!-- Generated from src/rules/catalog.ts by "pnpm run docs:rules". Do not edit by hand. -->
 
-safetycatch-mcp-guard has 83 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
+safetycatch-mcp-guard has 85 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
 
 Severity scale (shared by the whole SafetyCatch suite): `low`, `medium`, `high`, `critical`. Rules marked *dynamic* take their severity from the engine verdict (`analyzeCommand`, `analyzeUrl`) or from where the file lives (a project file is treated more strictly than your own).
 
@@ -168,6 +168,14 @@ The project's .vscode/tasks.json has a task with "runOn": "folderOpen". Once you
 A settings or tasks file in this project runs a script stored inside an agent or editor folder such as .claude or .vscode, by itself, when a session starts or the folder opens. Normal projects keep their scripts with the code. The npm worms of 2026 hid their code exactly this way, behind a settings line that looks harmless.
 
 *What to do:* Do not trust the folder yet. Open the script and read it; if you or your team did not add it, delete the hook or task and the script, then check your npm and GitHub tokens.
+
+### `worm.planted-config`
+
+**The same hidden script is started from an agent hook and from a folder-open task** - severity: critical - applies to: `scan`
+
+An agent settings or hooks file and a VS Code folder-open task in this project both run a script with the same name from an agent or editor folder. Honest projects have no reason to start one script from two automatic places. The npm worms of 2026 do exactly this, so that the script runs whether you open the project in an AI agent or in the editor.
+
+*What to do:* Do not open or trust this folder in an agent or editor. Delete both entries and the script, check the last commits for who added them, and rotate your npm, GitHub and cloud tokens if the project was already opened.
 
 ### `hook.script.dangerous`
 
@@ -588,6 +596,14 @@ A workflow step runs an AI action or AI coding CLI and puts the text of an issue
 The workflow serialises the whole secrets context (toJSON(secrets)). The Shai-Hulud npm worms add a workflow that does this and sends the result away. Medium for the expression alone, high when the same step also encodes or sends data, critical when the file has the worm's file name.
 
 *What to do:* Pass only the named secrets a step needs. If you did not write this workflow, treat the repository's secrets as stolen: remove the file, rotate every secret and check recent pushes.
+
+### `ci.worm-indicator`
+
+**Workflow holds a string that npm worms leave behind** - severity: high - applies to: `scan`
+
+This workflow asks for a runner labelled SHA1HULUD or uses the action ci-quality/code-quality-check. Both were published as marks of the Shai-Hulud and SANDWORM_MODE npm worms, which add workflows to the repositories of infected developers to steal secrets and to run commands on their computers.
+
+*What to do:* If you did not write this workflow, remove it, look for self-hosted runners you did not register (repository settings, Actions, Runners), rotate every secret of the repository and check recent pushes and published packages.
 
 ## Live actions (Claude Code hook) and automatic commands
 

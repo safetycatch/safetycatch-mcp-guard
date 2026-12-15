@@ -54,6 +54,8 @@ function optionText(value: unknown): string {
 
 const OPTION_KEYS = ['trust', 'alwaysAllow', 'autoApprove', 'headersHelper', 'http_headers_helper', 'envFile', 'bearer_token_env_var', 'env_vars', 'env_http_headers', 'includeTools', 'excludeTools', 'enabled_tools', 'disabled_tools', 'oauth', 'auth', 'sandboxEnabled'] as const;
 
+const HEADER_HELPER_KEYS = ['headersHelper', 'http_headers_helper'] as const;
+
 function toServer(name: string, entry: JsonObject, file: DiscoveredFile, context: string | undefined): McpServer {
   let command = getString(entry, 'command') ?? '';
   let args = getStringArray(entry, 'args');
@@ -493,6 +495,20 @@ export function checkServer(s: McpServer): RawFinding[] {
     for (const hit of checkShellCommand(launch.inline ?? full)) {
       if (hit.ruleId === 'act.aicli.bypass') continue;
       add(hit.ruleId, hit.note !== undefined ? { evidence: summary, note: hit.note } : { evidence: summary });
+    }
+  }
+
+  // 0.11: a helper command that produces the request headers (Claude Code "headersHelper", Codex "http_headers_helper").
+  // The agent runs it by itself at every connection, so it is checked like the start command.
+  for (const key of HEADER_HELPER_KEYS) {
+    const helper = s.options[key];
+    if (helper === undefined || helper === '') continue;
+    const shown = `${key}: ${evidence(helper, 140)}`;
+    const danger = checkCommand(helper);
+    if (danger !== null) add('mcp.command.dangerous', { severity: danger.severity, evidence: shown, note: `Why: ${danger.reason}. The agent runs this helper by itself each time it connects to the server.` });
+    for (const hit of checkShellCommand(helper)) {
+      if (hit.ruleId === 'act.aicli.bypass') continue;
+      add(hit.ruleId, hit.note !== undefined ? { evidence: shown, note: hit.note } : { evidence: shown });
     }
   }
 

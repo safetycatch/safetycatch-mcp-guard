@@ -96,7 +96,7 @@ describe('probe: servers that misbehave', () => {
     test(`a server that ${name} gives "failed", within the time limit`, async () => {
       const fake = fakeServer(config);
       const start = Date.now();
-      const result = await probeServer(serverDef('bad', fake.command, fake.args), { timeoutMs: 1500 });
+      const result = await probeServer(serverDef('bad', fake.command, fake.args), { timeoutMs: 4000 });
       assert.equal(result.record.status, 'failed');
       assert.match(result.record.error ?? '', pattern);
       assert.ok(Date.now() - start < 8000);

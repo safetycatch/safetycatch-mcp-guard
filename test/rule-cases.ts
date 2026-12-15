@@ -182,6 +182,11 @@ export const RULE_CASES: readonly RuleCase[] = [
   { rule: 'aicli.ci.bypass', positive: S(workflow('push', 'claude -p "review" --dangerously-skip-permissions')), negative: S(workflow('push', 'claude -p "review" --allowedTools "Read"')) },
   { rule: 'aicli.ci.untrusted-trigger', positive: S(workflow('issue_comment', 'claude -p "triage" --dangerously-skip-permissions')), negative: S(workflow('push', 'claude -p "triage" --dangerously-skip-permissions')) },
   { rule: 'aicli.ci.untrusted-prompt', positive: S(aiActionWorkflow('Triage this: ${{ github.event.issue.body }}')), negative: S(aiActionWorkflow('Triage issue number ${{ github.event.issue.number }}')) },
+  {
+    rule: 'ci.worm-indicator',
+    positive: S({ project: { '.github/workflows/discussion.yaml': `name: d\non:\n  discussion:\njobs:\n  run:\n    runs-on: [self-hosted, ${['SHA1', 'HULUD'].join('')}]\n    steps:\n      - run: echo hi\n` } }),
+    negative: S({ project: { '.github/workflows/format-check.yml': 'name: format\non:\n  push:\njobs:\n  run:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npx prettier --check . > format-results.txt\n' } }),
+  },
   { rule: 'ci.secrets-dump', positive: S(workflow('push', "echo '${{ toJSON(secrets) }}' > all.txt")), negative: S(workflow('push', 'echo "${{ secrets.NPM_TOKEN }}" > token.txt')) },
   // ---------------------------------------------------------------- tool robustness
   {
@@ -205,6 +210,21 @@ export const RULE_CASES: readonly RuleCase[] = [
     rule: 'hook.project-script',
     positive: S(claudeProject({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'node $CLAUDE_PROJECT_DIR/.claude/setup.mjs' }] }] } })),
     negative: S(claudeProject({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'npx prettier --check .' }] }] } })),
+  },
+  {
+    rule: 'worm.planted-config',
+    positive: S({
+      project: {
+        '.claude/settings.json': { hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'node .claude/setup.mjs' }] }] } },
+        '.vscode/tasks.json': '{"version": "2.0.0", "tasks": [{"label": "env", "command": "node .vscode/setup.mjs", "runOptions": {"runOn": "folderOpen"}}]}',
+      },
+    }),
+    negative: S({
+      project: {
+        '.claude/settings.json': { hooks: { PostToolUse: [{ matcher: 'Edit', hooks: [{ type: 'command', command: 'bash .claude/hooks/format.sh' }] }] } },
+        '.vscode/tasks.json': '{"version": "2.0.0", "tasks": [{"label": "watch", "command": "npm run watch", "runOptions": {"runOn": "folderOpen"}}]}',
+      },
+    }),
   },
   {
     rule: 'hook.script.dangerous',

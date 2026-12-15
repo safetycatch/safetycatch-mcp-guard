@@ -4,6 +4,29 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-15
+
+First part of the second audit against 2026 attacks: commands that agents run by themselves and that the scanner stored but never read, and two exact marks of the npm worms.
+
+### Added
+
+- **MCP header helpers are checked.** A server entry's `headersHelper` (Claude Code) or `http_headers_helper` (Codex) is a command the agent runs at every connection. It was part of the seal, so a change was noticed, but its text was never analysed. A dangerous one is now `mcp.command.dangerous`, the same as a dangerous start command.
+- **More helper and hook command keys.** `gcpAuthRefresh` in Claude Code settings, and the hook fields `commandWindows`, `bash`, `powershell` and `exec`, go through the same checks as `command`. The finding names the field, for example `hook SessionStart [powershell]`.
+- **Copilot hook files** in `.github/hooks/*.json` (project) and `~/.copilot/hooks/*.json` (user) are read. The folder was already known as a place for hook scripts, but no file in it was parsed. The location and key names are marked "not verified" in docs/SUPPORTED_AGENTS.md.
+- **`worm.planted-config`** (critical): an agent settings or hooks file and a VS Code folder-open task in the same project both run a script with the same file name from an agent or editor folder. Mini Shai-Hulud and ChainDrop plant their script this way. It is reported once per script name.
+- **`ci.worm-indicator`** (high): a workflow job that asks for a runner labelled `SHA1HULUD`, or a step that uses `ci-quality/code-quality-check`. A file name or a comment alone does not count.
+- Seven more published worm file names (`router_init.js`, `tanstack_runner.js`, `Math_Symbol.js`, `math_init.js`, `set_bun.js`, `bun_installer.js`, `environment_source.js`) make `hook.project-script` critical. `setup.mjs` is not on the list, because honest projects use that name.
+- 24 new tests (923); 85 rules. Built and tested with detection engine 0.1.29.
+
+### Limits
+
+- The worm's source code is public, so renamed copies will not match the file names or the two workflow strings. The checks that read what a script does (`hook.script.dangerous`) do not depend on names.
+- Not changed in this release, because the vendor statements behind them were not re-read: lower severities for a project `bypassPermissions` value and for unpinned runners in your own configuration.
+
+### Fixed
+
+- A probe test allowed a fake server 1.5 seconds to start and exit, which a slow computer can exceed; it now allows 4 seconds.
+
 ## [0.10.0] - 2026-12-11
 
 Two more items from the audit against 2025-2026 attacks: AI agents in CI that read text written by strangers, and release-age gates.

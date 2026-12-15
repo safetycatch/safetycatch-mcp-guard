@@ -29,7 +29,20 @@ const REF_RE = new RegExp(
 );
 
 /** File names published as worm indicators. */
-const IOC_NAMES: ReadonlySet<string> = new Set(['setup_bun.js', 'bun_environment.js', 'router_runtime.js']);
+// 0.11: names from the 2026 reports (Aikido, Socket and Unit 42 on Mini Shai-Hulud and ChainDrop). "setup.mjs" is
+// left out on purpose: honest projects use that name, and worm.planted-config covers it when two files point at it.
+const IOC_NAMES: ReadonlySet<string> = new Set([
+  'setup_bun.js',
+  'bun_environment.js',
+  'router_runtime.js',
+  'set_bun.js',
+  'bun_installer.js',
+  'environment_source.js',
+  'router_init.js',
+  'tanstack_runner.js',
+  'math_symbol.js',
+  'math_init.js',
+]);
 
 /** Paths (with "/" separators, relative to the project) of scripts a command or a settings text runs from an agent folder. */
 export function configDirScripts(text: string, limit = 20): string[] {

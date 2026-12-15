@@ -134,6 +134,11 @@ const UNTRUSTED_EXPR_RE =
 const SECRETS_DUMP_RE = /\$\{\{[^}]{0,200}?\btoJSON\(\s*secrets\s*\)/i;
 const SENDS_OUT_RE = /\b(?:curl|wget|nc|ncat|base64|invoke-webrequest|invoke-restmethod|iwr|irm)\b/i;
 const WORM_WORKFLOW_RE = /(?:^|[\\/])shai-hulud-workflow\.ya?ml$/i;
+/** 0.11: exact strings the npm worms leave in workflows. A file name alone is never enough. */
+const WORM_CI_SIGNS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^[ \t-]*runs-on:[^\n#]*\bSHA1HULUD\b/im, 'The job asks for a runner with the label the Shai-Hulud worm gives to the self-hosted runner it registers on infected computers.'],
+  [/^[ \t-]*uses:\s*['"]?ci-quality\/code-quality-check@/im, 'The step uses an action name published as an indicator of the SANDWORM_MODE npm worm, which collected repository secrets through it.'],
+];
 
 function untrustedExpr(text: string): string | null {
   const m = UNTRUSTED_EXPR_RE.exec(text);
@@ -250,6 +255,12 @@ export function checkWorkflow(file: DiscoveredFile, out: Out): boolean {
       evidence: evidence(dump ?? file.display, 160),
       note: wormName ? 'The file name matches the workflow that the Shai-Hulud npm worm adds to repositories.' : sends ? 'The same step also encodes or sends data.' : 'Every secret of the repository is handed to one step.',
     });
+  }
+  for (const [re, note] of WORM_CI_SIGNS) {
+    const m = re.exec(file.text.slice(0, 500_000));
+    if (m === null) continue;
+    out.push({ ruleId: 'ci.worm-indicator', line: lineAt(file.text, m.index + m[0].length - 1), evidence: evidence(m[0].trim(), 160), note });
+    break;
   }
   const first = hits[0];
   if (first !== undefined) {

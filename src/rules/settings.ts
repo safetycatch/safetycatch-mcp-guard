@@ -60,6 +60,9 @@ const KNOWN_HOOK_TYPES = new Set(['command', 'http', 'prompt', 'agent', 'mcp_too
 /** Field names that hold the text or target of a non-command hook. */
 const HOOK_TEXT_FIELDS = ['prompt', 'message', 'text', 'instructions', 'systemPrompt'];
 
+/** Fields of a command hook that hold a command line. */
+const HOOK_COMMAND_KEYS = ['command', 'commandWindows', 'bash', 'powershell', 'exec'] as const;
+
 function isLocalUrl(url: string): boolean {
   try {
     const h = new URL(url).hostname.toLowerCase().replace(/^\[|\]$/g, '');
@@ -91,11 +94,17 @@ function checkHookHandler(file: DiscoveredFile, handler: JsonObject, subject: st
     out.push({ ruleId: 'hook.type-unchecked', subject, evidence: `type: ${sanitize(type, 40)}` });
     return 1;
   }
-  const command = getString(handler, 'command');
-  if (command !== undefined && (type === 'command' || type === '')) {
-    const full = [command, ...getStringArray(handler, 'args')].join(' ');
-    checkAutoCommand(file, full, subject, out);
-    count += 1;
+  if (type === 'command' || type === '') {
+    // "command" (Claude Code, Gemini CLI, Codex, Cursor), per-system variants, and the Copilot hook keys "bash" / "powershell".
+    let any = false;
+    for (const key of HOOK_COMMAND_KEYS) {
+      const command = getString(handler, key);
+      if (command === undefined) continue;
+      any = true;
+      if (key === 'command') checkAutoCommand(file, [command, ...getStringArray(handler, 'args')].join(' '), subject, out);
+      else checkAutoCommand(file, command, `${subject} [${key}]`, out);
+    }
+    if (any) count += 1;
   }
   const url = getString(handler, 'url');
   if (url !== undefined && type === 'http') {
@@ -283,7 +292,7 @@ export function checkClaudeSettings(file: DiscoveredFile, doc: JsonObject, out: 
   const auto: string[] = [];
   const hookCount = checkHooks(file, getValue(doc, 'hooks'), out);
   if (hookCount > 0) auto.push(`${hookCount} hook(s)`);
-  for (const key of ['apiKeyHelper', 'awsAuthRefresh', 'awsCredentialExport', 'otelHeadersHelper']) {
+  for (const key of ['apiKeyHelper', 'awsAuthRefresh', 'awsCredentialExport', 'gcpAuthRefresh', 'otelHeadersHelper']) {
     const command = getString(doc, key);
     if (command !== undefined && command !== '') {
       checkAutoCommand(file, command, key, out);

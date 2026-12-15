@@ -131,6 +131,8 @@ export const FILE_SPECS: readonly FileSpec[] = [
   { id: 'copilot.project.prompts', agent: 'vscode', scope: 'project', base: 'project', pattern: '.github/prompts/*.md', kind: 'command', format: 'markdown', verified: false, source: UNVERIFIED },
   { id: 'copilot.project.agents', agent: 'vscode', scope: 'project', base: 'project', pattern: '.github/agents/*.md', kind: 'agent-def', format: 'markdown', verified: false, source: UNVERIFIED },
   { id: 'copilot.project.chatmodes', agent: 'vscode', scope: 'project', base: 'project', pattern: '.github/chatmodes/*.md', kind: 'agent-def', format: 'markdown', verified: false, source: UNVERIFIED },
+  { id: 'copilot.project.hooks', agent: 'vscode', scope: 'project', base: 'project', pattern: '.github/hooks/*.json', kind: 'hooks', format: 'json', verified: false, source: UNVERIFIED, note: 'Copilot hook files ("bash" and "powershell" command keys); location and keys not re-verified.' },
+  { id: 'copilot.user.hooks', agent: 'vscode', scope: 'user', base: 'home', pattern: '.copilot/hooks/*.json', kind: 'hooks', format: 'json', verified: false, source: UNVERIFIED },
   { id: 'copilot.project.skills', agent: 'vscode', scope: 'project', base: 'project', pattern: '.github/skills/*/SKILL.md', kind: 'skill', format: 'markdown', verified: false, source: UNVERIFIED },
   // ------------------------------------------------------------ Windsurf (now documented as Devin Desktop)
   { id: 'windsurf.project.mcp', agent: 'windsurf', scope: 'project', base: 'project', pattern: '.devin/mcp_config.json', kind: 'mcp', format: 'json', verified: true, source: WINDSURF_MCP, note: 'File location verified; the JSON schema is not shown on that page (mcpServers assumed).' },

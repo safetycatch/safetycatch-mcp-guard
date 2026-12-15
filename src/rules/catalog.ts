@@ -220,6 +220,17 @@ export const RULES: readonly RuleDef[] = [
     surfaces: ['scan'],
   },
   {
+    // 0.11: Mini Shai-Hulud and ChainDrop plant one script and point two auto-run places at it.
+    id: 'worm.planted-config',
+    severity: 'critical',
+    category: 'hook',
+    title: 'The same hidden script is started from an agent hook and from a folder-open task',
+    explanation:
+      'An agent settings or hooks file and a VS Code folder-open task in this project both run a script with the same name from an agent or editor folder. Honest projects have no reason to start one script from two automatic places. The npm worms of 2026 do exactly this, so that the script runs whether you open the project in an AI agent or in the editor.',
+    fix: 'Do not open or trust this folder in an agent or editor. Delete both entries and the script, check the last commits for who added them, and rotate your npm, GitHub and cloud tokens if the project was already opened.',
+    surfaces: ['scan'],
+  },
+  {
     id: 'hook.script.dangerous',
     severity: 'high',
     dynamic: true,
@@ -718,6 +729,16 @@ export const RULES: readonly RuleDef[] = [
     explanation:
       'The workflow serialises the whole secrets context (toJSON(secrets)). The Shai-Hulud npm worms add a workflow that does this and sends the result away. Medium for the expression alone, high when the same step also encodes or sends data, critical when the file has the worm\'s file name.',
     fix: 'Pass only the named secrets a step needs. If you did not write this workflow, treat the repository\'s secrets as stolen: remove the file, rotate every secret and check recent pushes.',
+    surfaces: ['scan'],
+  },
+  {
+    id: 'ci.worm-indicator',
+    severity: 'high',
+    category: 'ai-cli',
+    title: 'Workflow holds a string that npm worms leave behind',
+    explanation:
+      'This workflow asks for a runner labelled SHA1HULUD or uses the action ci-quality/code-quality-check. Both were published as marks of the Shai-Hulud and SANDWORM_MODE npm worms, which add workflows to the repositories of infected developers to steal secrets and to run commands on their computers.',
+    fix: 'If you did not write this workflow, remove it, look for self-hosted runners you did not register (repository settings, Actions, Runners), rotate every secret of the repository and check recent pushes and published packages.',
     surfaces: ['scan'],
   },
   // ---------------------------------------------------------------- tool robustness

@@ -93,7 +93,7 @@ Paths are relative to a base folder: your home folder (`~/`), the project folder
 
 ## VS Code / GitHub Copilot
 
-12 locations, 4 verified.
+14 locations, 4 verified.
 
 | Location | Path | Used for | Status | Source | Note |
 |---|---|---|---|---|---|
@@ -108,6 +108,8 @@ Paths are relative to a base folder: your home folder (`~/`), the project folder
 | project | `.github/prompts/*.md` | command | unverified | none |  |
 | project | `.github/agents/*.md` | agent-def | unverified | none |  |
 | project | `.github/chatmodes/*.md` | agent-def | unverified | none |  |
+| project | `.github/hooks/*.json` | hooks | unverified | none | Copilot hook files ("bash" and "powershell" command keys); location and keys not re-verified. |
+| `~/` | `.copilot/hooks/*.json` | hooks | unverified | none |  |
 | project | `.github/skills/*/SKILL.md` | skill | unverified | none |  |
 
 ## Windsurf (Devin Desktop)
