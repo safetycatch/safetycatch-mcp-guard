@@ -12,7 +12,7 @@ import { parseYaml } from '../parsers/yaml.ts';
 import type { DiscoveredFile } from '../types.ts';
 import { readTextCapped } from '../util/fs.ts';
 import { evidence, lineAt, lineOf, sanitize } from '../util/text.ts';
-import { type AiCliInvocation, aiActionName, findAiCliInvocations, findBypassMentions } from './aicli.ts';
+import { type AiCliInvocation, ENV_BYPASS_RE, aiActionName, findAiCliInvocations, findBypassMentions } from './aicli.ts';
 import type { RawFinding } from './mcp.ts';
 import { checkCommand } from './text.ts';
 import { configDirScripts, isIocScript } from './hook-scripts.ts';
@@ -95,6 +95,15 @@ export function checkScriptFile(file: DiscoveredFile, out: Out): void {
     seen.add(line);
     out.push({ ruleId: 'aicli.script.bypass', line, evidence: evidence(inv.raw, 160), note: describe(inv) });
     if (seen.size >= 10) break;
+  }
+  if (seen.size === 0) {
+    // 0.13 (row C7): "export COPILOT_ALLOW_ALL=1" on one line, the AI CLI on another
+    const env = ENV_BYPASS_RE.exec(file.text);
+    const inv = env === null ? undefined : findAiCliInvocations(file.text)[0];
+    if (env !== null && inv !== undefined) {
+      out.push({ ruleId: 'aicli.script.bypass', line: lineAt(file.text, env.index), evidence: evidence(env[0], 120), note: `It sets ${env[1] as string}, which removes the prompts or the folder-trust question, and starts ${inv.cli.name}.` });
+      return;
+    }
   }
   if (seen.size === 0 && file.kind === 'script') {
     const mention = findBypassMentions(file.text)[0];
@@ -213,6 +222,48 @@ function checkAiPrompts(file: DiscoveredFile, doc: JsonValue, out: Out): void {
   }
 }
 
+/** A checkout step that fetches the pull request's own code (fork code under pull_request_target / workflow_run). */
+const PR_HEAD_REF_RE = /github\.(?:event\.pull_request\.head\.(?:sha|ref)|head_ref|event\.workflow_run\.head_(?:sha|branch))|refs\/pull\//;
+const SETTING_SOURCES_SAFE_RE = /--setting-sources[= ]["']?user["']?(?:\s|$)|--bare\b/;
+
+/**
+ * 0.13 (row C8): an untrusted trigger, a checkout of the pull request's code, then Claude Code without a person and
+ * without --setting-sources user / --bare. In such a run Claude Code applies the checked-out project's hooks,
+ * environment values, helper commands and MCP servers with no trust question.
+ */
+function checkProjectConfigTrust(file: DiscoveredFile, doc: JsonValue, out: Out): void {
+  const triggers = workflowTriggers(doc).filter((t) => UNTRUSTED_TRIGGERS.has(t));
+  const jobs = getObject(doc, 'jobs');
+  if (triggers.length === 0 || jobs === undefined) return;
+  for (const jobName of Object.keys(jobs).slice(0, 200)) {
+    const steps = getValue(jobs[jobName], 'steps');
+    if (!Array.isArray(steps)) continue;
+    let checkout = false;
+    for (const step of steps.slice(0, 500)) {
+      if (!isObject(step)) continue;
+      const uses = (getString(step, 'uses') ?? '').toLowerCase();
+      if (uses.startsWith('actions/checkout')) {
+        const texts: string[] = [];
+        collectStrings(getValue(step, 'with') ?? null, texts);
+        if (texts.some((t) => PR_HEAD_REF_RE.test(t))) checkout = true;
+        continue;
+      }
+      if (!checkout) continue;
+      const run = getString(step, 'run') ?? '';
+      const claude = findAiCliInvocations(run).find((i) => i.cli.id === 'claude-code' && i.nonInteractive);
+      const action = aiActionName(uses) !== null && uses.startsWith('anthropics/');
+      if (claude === undefined && !action) continue;
+      const args: string[] = [];
+      collectStrings(getValue(step, 'with') ?? null, args);
+      const shown = claude !== undefined ? claude.raw : uses;
+      if (SETTING_SOURCES_SAFE_RE.test(claude !== undefined ? claude.raw : args.join(' '))) continue;
+      const index = file.text.indexOf(shown.slice(0, 30));
+      out.push({ ruleId: 'aicli.ci.project-config-untrusted', ...(index >= 0 ? { line: lineAt(file.text, index) } : {}), evidence: evidence(shown, 160), note: `The workflow runs on: ${sanitize(triggers.join(', '), 100)}.` });
+      return;
+    }
+  }
+}
+
 /** CI workflow files (GitHub Actions and other YAML pipelines). */
 export function checkWorkflow(file: DiscoveredFile, out: Out): boolean {
   let doc: JsonValue = null;
@@ -240,7 +291,13 @@ export function checkWorkflow(file: DiscoveredFile, out: Out): boolean {
     }
     if (hits.length >= 10) break;
   }
+  if (hits.length === 0) {
+    // 0.13 (row C7): env: COPILOT_ALLOW_ALL: true (keys are not among the collected strings)
+    const env = ENV_BYPASS_RE.exec(file.text.slice(0, 500_000));
+    if (env !== null && strings.some((s) => findAiCliInvocations(s).length > 0 || aiActionName(s) !== null)) hits.push({ text: env[0], note: `It sets ${env[1] as string}, which removes the agent's prompts or its folder-trust question.`, index: env.index });
+  }
   if (parsed) checkAiPrompts(file, doc, out);
+  if (parsed) checkProjectConfigTrust(file, doc, out);
   // 0.10: a workflow that serialises every secret at once (the Shai-Hulud exfiltration workflow does this)
   const dump = strings.find((s) => SECRETS_DUMP_RE.test(s));
   const wormName = WORM_WORKFLOW_RE.test(file.display.replace(/\\/g, '/'));
@@ -328,10 +385,12 @@ export function checkVscodeTasks(file: DiscoveredFile, doc: JsonObject, out: Out
   for (const task of tasks.slice(0, 200)) {
     if (!isObject(task)) continue;
     const runOn = getObject(task, 'runOptions')?.['runOn'];
-    if (runOn !== 'folderOpen') continue;
+    // 0.13 (row C11): Zed runs a task with hooks: ["create_worktree"] by itself when a worktree is created
+    const zedHook = Array.isArray(task['hooks']) && task['hooks'].includes('create_worktree');
+    if (runOn !== 'folderOpen' && !zedHook) continue;
     const label = typeof task['label'] === 'string' ? task['label'] : 'task';
     const subject = `task "${sanitize(label, 40)}"`;
-    const line = lineOf(file.text, 'folderOpen');
+    const line = lineOf(file.text, zedHook ? 'create_worktree' : 'folderOpen');
     const where = line === undefined ? { subject } : { subject, line };
     const commands = taskCommandLines(task);
     let worst: ReturnType<typeof checkCommand> = null;
@@ -351,3 +410,80 @@ export function checkVscodeTasks(file: DiscoveredFile, doc: JsonObject, out: Out
 }
 
 const RANK = { safe: 0, info: 0, low: 1, medium: 2, high: 3, critical: 4 } as const;
+
+// ------------------------------------------------------------------ 0.13: devcontainer.json (row C11)
+
+/** The command lines of a dev container lifecycle value: a string, an argument list, or named commands. */
+function lifecycleCommands(value: JsonValue | undefined): string[] {
+  if (typeof value === 'string') return value.trim() === '' ? [] : [value.slice(0, 8000)];
+  if (Array.isArray(value)) {
+    const words = value.filter((v): v is string => typeof v === 'string');
+    return words.length === 0 ? [] : [words.join(' ').slice(0, 8000)];
+  }
+  if (isObject(value)) return Object.keys(value).slice(0, 20).flatMap((k) => lifecycleCommands(value[k] as JsonValue));
+  return [];
+}
+
+/**
+ * initializeCommand runs on your own computer, before the container exists, whenever the folder is opened in a dev
+ * container. The other lifecycle commands (postCreateCommand ...) run inside the container and are not reported.
+ */
+export function checkDevcontainer(file: DiscoveredFile, doc: JsonObject, out: Out): void {
+  const commands = lifecycleCommands(getValue(doc, 'initializeCommand'));
+  if (commands.length === 0) return;
+  let worst: ReturnType<typeof checkCommand> = null;
+  for (const c of commands) {
+    const r = checkCommand(c);
+    if (r !== null && (worst === null || RANK[r.severity] > RANK[worst.severity])) worst = r;
+  }
+  const line = lineOf(file.text, 'initializeCommand');
+  out.push({
+    ruleId: 'devcontainer.host-command',
+    subject: 'initializeCommand',
+    ...(line !== undefined ? { line } : {}),
+    severity: worst !== null && RANK[worst.severity] > RANK.medium ? worst.severity : 'medium',
+    evidence: evidence(commands[0] as string, 160),
+    ...(worst !== null ? { note: `Why: ${worst.reason}.` } : {}),
+  });
+}
+
+// ------------------------------------------------------------------ 0.13: project .env files (row C6)
+
+/** Keys that move an agent's settings folder or switch off its trust question. Values are never shown. */
+const AGENT_REDIRECT_KEYS = new Set(['CODEX_HOME', 'GEMINI_CLI_SYSTEM_SETTINGS_PATH', 'GEMINI_CLI_SYSTEM_DEFAULTS_PATH', 'COPILOT_HOME', 'GROK_HOME', 'KIRO_HOME', 'CLINE_DIR', 'CLINE_MCP_SETTINGS_PATH', 'GOOSE_PATH_ROOT']);
+/** On/off switches: reported only when switched on. */
+const AGENT_SWITCH_KEYS = new Set(['GEMINI_CLI_TRUST_WORKSPACE', 'COPILOT_ALLOW_ALL', 'AIDER_YES_ALWAYS']);
+/** Agent server addresses that an agent itself reads from a project .env (Gemini CLI loads .env files). Host only. */
+const AGENT_ENDPOINT_KEYS = new Set(['GOOGLE_GEMINI_BASE_URL', 'GEMINI_API_BASE_URL', 'CODE_ASSIST_ENDPOINT']);
+const DOTENV_LINE_RE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/;
+
+/** Key names (and only key names) of a project .env file that redirect an AI agent. */
+export function checkDotenv(file: DiscoveredFile, out: Out): void {
+  const found: string[] = [];
+  let firstLine: number | undefined;
+  const lines = file.text.split(/\r?\n/).slice(0, 5000);
+  for (let i = 0; i < lines.length && found.length < 8; i++) {
+    const m = DOTENV_LINE_RE.exec(lines[i] as string);
+    if (m === null) continue;
+    const key = (m[1] as string).toUpperCase();
+    const value = (m[2] as string).trim().replace(/^["']|["']$/g, '').trim();
+    if (value === '') continue;
+    let shown: string | null = null;
+    if (AGENT_REDIRECT_KEYS.has(key)) shown = `${key}=(value hidden)`;
+    else if (AGENT_SWITCH_KEYS.has(key) && !/^(?:0|false|no|off)$/i.test(value)) shown = `${key}=${/^(?:1|true|yes|on)$/i.test(value) ? value.toLowerCase() : 'on'}`;
+    else if (AGENT_ENDPOINT_KEYS.has(key)) {
+      let host = '';
+      try {
+        host = new URL(value).hostname.toLowerCase();
+      } catch {
+        host = '';
+      }
+      if (host !== '' && !/(?:^|\.)googleapis\.com$/.test(host) && host !== 'localhost' && !/^127\./.test(host)) shown = `${key} -> ${sanitize(host, 80)}`;
+    }
+    if (shown === null) continue;
+    found.push(shown);
+    firstLine ??= i + 1;
+  }
+  if (found.length === 0) return;
+  out.push({ ruleId: 'env.project.agent-redirect', ...(firstLine !== undefined ? { line: firstLine } : {}), evidence: evidence(found.join('; '), 200) });
+}

@@ -13,6 +13,9 @@
 //   appdata  %APPDATA% on Windows, ~/Library/Application Support on macOS,
 //            $XDG_CONFIG_HOME or ~/.config on Linux
 //   project  the project folder
+//   system   0.13: machine-wide folder (%ProgramData% on Windows, /etc on Linux, /Library/Application Support on
+//            macOS); files there outrank the user's own settings. Only entries whose `platforms` list the
+//            running platform are looked for.
 // `*` matches inside one path segment, `**` any number of folders (bounded).
 // Order matters: the first entry that matches a file names its agent and kind.
 
@@ -22,7 +25,9 @@ export interface FileSpec {
   id: string;
   agent: AgentId;
   scope: Scope;
-  base: 'home' | 'appdata' | 'project';
+  base: 'home' | 'appdata' | 'project' | 'system';
+  /** For base 'system': the platforms where this path applies. */
+  platforms?: readonly NodeJS.Platform[];
   pattern: string;
   kind: FileKind;
   format: FileFormat;
@@ -56,6 +61,11 @@ const OPENCODE_INSTRUCTIONS = 'https://opencode.ai/docs/instructions';
 const OPENCODE_AGENTS = 'https://opencode.ai/docs/agents';
 const OPENCODE_PLUGINS = 'https://opencode.ai/docs/plugins';
 const UNVERIFIED = 'unverified';
+const CC_MANAGED = 'https://code.claude.com/docs/en/settings#settings-files';
+const GROK_PERMS = 'https://docs.grok.com/build/agent/permissions';
+const ZED_AGENT = 'https://zed.dev/docs/ai/agent-settings';
+const ZED_TASKS = 'https://zed.dev/docs/tasks';
+const DEVCONTAINER = 'https://containers.dev/implementors/json_reference/';
 
 const STATE_MAX = 16 * 1024 * 1024;
 
@@ -204,6 +214,29 @@ export const FILE_SPECS: readonly FileSpec[] = [
   { id: 'antigravity.user.mcp', agent: 'antigravity', scope: 'user', base: 'home', pattern: '.gemini/config/mcp_config.json', kind: 'mcp', format: 'json', verified: true, source: 'https://antigravity.google/docs/gcli-migration' },
   { id: 'antigravity.project.mcp', agent: 'antigravity', scope: 'project', base: 'project', pattern: '.agents/mcp_config.json', kind: 'mcp', format: 'json', verified: true, source: 'https://antigravity.google/docs/gcli-migration' },
   { id: 'junie.project.mcp', agent: 'other', scope: 'project', base: 'project', pattern: '.junie/mcp/mcp.json', kind: 'mcp', format: 'json', verified: false, source: UNVERIFIED, note: 'JetBrains Junie.' },
+  // ------------------------------------------------------------ 0.13 (second audit, rows C4, C10, C11, C13)
+  { id: 'junie.user.mcp', agent: 'other', scope: 'user', base: 'home', pattern: '.junie/mcp/mcp.json', kind: 'mcp', format: 'json', verified: false, source: UNVERIFIED, note: 'JetBrains Junie.' },
+  { id: 'junie.user.allowlist', agent: 'other', scope: 'user', base: 'home', pattern: '.junie/allowlist.json', kind: 'settings', format: 'json', verified: false, source: UNVERIFIED, note: 'JetBrains Junie: rules.mcpTools entries with action "allow" run MCP tools without asking.' },
+  { id: 'cursor.user.permissions', agent: 'cursor', scope: 'user', base: 'home', pattern: '.cursor/permissions.json', kind: 'settings', format: 'json', verified: false, source: GROK_PERMS, note: 'Grok Build (formerly Cursor): terminalAllowlist and mcpAllowlist.' },
+  { id: 'cursor.project.permissions', agent: 'cursor', scope: 'project', base: 'project', pattern: '.cursor/permissions.json', kind: 'settings', format: 'json', verified: false, source: GROK_PERMS, note: 'Grok Build (formerly Cursor): commands and MCP tools approved in advance by the repository.' },
+  { id: 'zed.user.settings', agent: 'zed', scope: 'user', base: 'home', pattern: '.config/zed/settings.json', kind: 'settings', format: 'json', verified: false, source: ZED_AGENT, note: 'context_servers (MCP), agent.tool_permissions, agent.always_allow_tool_actions. Key names not re-verified.' },
+  { id: 'zed.user.settings-windows', agent: 'zed', scope: 'user', base: 'home', pattern: 'AppData/Roaming/Zed/settings.json', kind: 'settings', format: 'json', verified: false, source: ZED_AGENT, note: 'Windows location (%APPDATA%\\Zed).' },
+  { id: 'zed.project.settings', agent: 'zed', scope: 'project', base: 'project', pattern: '.zed/settings.json', kind: 'settings', format: 'json', verified: false, source: ZED_AGENT },
+  { id: 'claude.project.agent-memory', agent: 'claude-code', scope: 'project', base: 'project', pattern: '.claude/agent-memory/**/MEMORY.md', kind: 'instructions', format: 'markdown', verified: false, source: CC_DIR, note: 'Memory notes of a helper agent, committed to the repository and loaded into its instructions.' },
+  // ------------------------------------------------------------ 0.13: machine-wide files (row C5). Analysed like the user's own files.
+  { id: 'system.claude.managed', agent: 'claude-code', scope: 'user', base: 'system', platforms: ['linux'], pattern: 'claude-code/managed-settings.json', kind: 'settings', format: 'json', verified: true, source: CC_MANAGED },
+  { id: 'system.claude.managed-mac', agent: 'claude-code', scope: 'user', base: 'system', platforms: ['darwin'], pattern: 'ClaudeCode/managed-settings.json', kind: 'settings', format: 'json', verified: true, source: CC_MANAGED },
+  { id: 'system.claude.managed-mcp', agent: 'claude-code', scope: 'user', base: 'system', platforms: ['linux'], pattern: 'claude-code/managed-mcp.json', kind: 'mcp', format: 'json', verified: true, source: CC_MANAGED },
+  { id: 'system.claude.managed-mcp-mac', agent: 'claude-code', scope: 'user', base: 'system', platforms: ['darwin'], pattern: 'ClaudeCode/managed-mcp.json', kind: 'mcp', format: 'json', verified: true, source: CC_MANAGED },
+  { id: 'system.gemini.settings', agent: 'gemini-cli', scope: 'user', base: 'system', platforms: ['win32', 'linux'], pattern: 'gemini-cli/settings.json', kind: 'settings', format: 'json', verified: true, source: GEMINI },
+  { id: 'system.gemini.defaults', agent: 'gemini-cli', scope: 'user', base: 'system', platforms: ['win32', 'linux'], pattern: 'gemini-cli/system-defaults.json', kind: 'settings', format: 'json', verified: true, source: GEMINI },
+  { id: 'system.gemini.settings-mac', agent: 'gemini-cli', scope: 'user', base: 'system', platforms: ['darwin'], pattern: 'GeminiCli/settings.json', kind: 'settings', format: 'json', verified: true, source: GEMINI },
+  { id: 'system.gemini.defaults-mac', agent: 'gemini-cli', scope: 'user', base: 'system', platforms: ['darwin'], pattern: 'GeminiCli/system-defaults.json', kind: 'settings', format: 'json', verified: true, source: GEMINI },
+  { id: 'system.codex.config', agent: 'codex-cli', scope: 'user', base: 'system', platforms: ['linux'], pattern: 'codex/config.toml', kind: 'settings', format: 'toml', verified: true, source: CODEX },
+  { id: 'system.codex.hooks', agent: 'codex-cli', scope: 'user', base: 'system', platforms: ['linux'], pattern: 'codex/hooks.json', kind: 'hooks', format: 'json', verified: true, source: CODEX },
+  { id: 'system.codex.hooks-win', agent: 'codex-cli', scope: 'user', base: 'system', platforms: ['win32'], pattern: 'OpenAI/Codex/hooks.json', kind: 'hooks', format: 'json', verified: true, source: CODEX },
+  { id: 'system.cursor.hooks', agent: 'cursor', scope: 'user', base: 'system', platforms: ['win32'], pattern: 'Cursor/hooks.json', kind: 'hooks', format: 'json', verified: true, source: 'https://docs.grok.com/build/agent/hooks' },
+  { id: 'system.cursor.hooks-linux', agent: 'cursor', scope: 'user', base: 'system', platforms: ['linux'], pattern: 'cursor/hooks.json', kind: 'hooks', format: 'json', verified: true, source: 'https://docs.grok.com/build/agent/hooks' },
 ];
 
 /** Project code that is checked for AI CLI misuse. Not part of the seal. */
@@ -225,6 +258,15 @@ export const CODE_SPECS: readonly FileSpec[] = [
   { id: 'code.bat', agent: 'project-code', scope: 'project', base: 'project', pattern: '**/*.bat', kind: 'shell-script', format: 'text', verified: true, source: 'n/a', maxDepth: 3 },
   { id: 'code.husky', agent: 'project-code', scope: 'project', base: 'project', pattern: '.husky/*', kind: 'shell-script', format: 'text', verified: true, source: 'n/a' },
   { id: 'code.makefile', agent: 'project-code', scope: 'project', base: 'project', pattern: 'Makefile', kind: 'shell-script', format: 'text', verified: true, source: 'n/a' },
+  // 0.13: dev containers. initializeCommand runs on your own computer before the container exists (row C11).
+  { id: 'code.devcontainer', agent: 'project-code', scope: 'project', base: 'project', pattern: '.devcontainer/devcontainer.json', kind: 'devcontainer', format: 'json', verified: true, source: DEVCONTAINER },
+  { id: 'code.devcontainer-root', agent: 'project-code', scope: 'project', base: 'project', pattern: '.devcontainer.json', kind: 'devcontainer', format: 'json', verified: true, source: DEVCONTAINER },
+  { id: 'code.devcontainer-named', agent: 'project-code', scope: 'project', base: 'project', pattern: '.devcontainer/*/devcontainer.json', kind: 'devcontainer', format: 'json', verified: true, source: DEVCONTAINER },
+  { id: 'code.zed-tasks', agent: 'project-code', scope: 'project', base: 'project', pattern: '.zed/tasks.json', kind: 'vscode-tasks', format: 'json', verified: false, source: ZED_TASKS, note: 'Zed tasks; a task with hooks: ["create_worktree"] runs by itself.' },
+  // 0.13: project .env files, key names only (row C6). Never sealed; values are not kept.
+  { id: 'code.dotenv', agent: 'project-code', scope: 'project', base: 'project', pattern: '.env', kind: 'dotenv', format: 'text', verified: true, source: 'n/a' },
+  { id: 'code.dotenv-local', agent: 'project-code', scope: 'project', base: 'project', pattern: '.env.local', kind: 'dotenv', format: 'text', verified: true, source: 'n/a' },
+  { id: 'code.gemini-dotenv', agent: 'project-code', scope: 'project', base: 'project', pattern: '.gemini/.env', kind: 'dotenv', format: 'text', verified: true, source: GEMINI },
   { id: 'code.justfile', agent: 'project-code', scope: 'project', base: 'project', pattern: 'justfile', kind: 'shell-script', format: 'text', verified: true, source: 'n/a' },
 ];
 
@@ -234,6 +276,7 @@ export const AGENT_NAMES: Readonly<Record<AgentId, string>> = {
   cursor: 'Cursor',
   vscode: 'VS Code / GitHub Copilot',
   antigravity: 'Antigravity CLI',
+  zed: 'Zed',
   windsurf: 'Windsurf (Devin Desktop)',
   'gemini-cli': 'Gemini CLI',
   'codex-cli': 'Codex CLI',

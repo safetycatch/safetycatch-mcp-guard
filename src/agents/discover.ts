@@ -16,6 +16,11 @@ export interface Locations {
   home: string | null;
   /** Project folder to scan, or null to skip project files. */
   project: string | null;
+  /**
+   * 0.13: machine-wide folder (%ProgramData%, /etc, /Library/Application Support), or null to skip machine-wide files.
+   * Off by default when the home folder is given explicitly (tests, SAFETYCATCH_AGENT_HOME), unless set itself.
+   */
+  system: string | null;
   /** True when the home folder was given explicitly (flag or SAFETYCATCH_AGENT_HOME). Environment overrides are then ignored. */
   homeOverridden: boolean;
   platform: NodeJS.Platform;
@@ -27,6 +32,9 @@ export interface LocationOptions {
   project?: string | undefined;
   noHome?: boolean | undefined;
   noProject?: boolean | undefined;
+  /** 0.13: machine-wide folder to scan instead of the platform default (or SAFETYCATCH_AGENT_SYSTEM). */
+  system?: string | undefined;
+  noSystem?: boolean | undefined;
   platform?: NodeJS.Platform | undefined;
   env?: Readonly<Record<string, string | undefined>> | undefined;
   cwd?: string | undefined;
@@ -41,7 +49,21 @@ export function resolveLocations(options: LocationOptions = {}): Locations {
   let project: string | null = options.noProject === true ? null : resolve(cwd, options.project ?? cwd);
   // Scanning the home folder "as a project" would mislabel personal files as repository files.
   if (project !== null && options.project === undefined && home !== null && samePath(project, home)) project = null;
-  return { home, project, homeOverridden: explicitHome !== undefined, platform: options.platform ?? process.platform, env };
+  const platform = options.platform ?? process.platform;
+  const explicitSystem = options.system ?? (env['SAFETYCATCH_AGENT_SYSTEM'] !== undefined && env['SAFETYCATCH_AGENT_SYSTEM'] !== '' ? env['SAFETYCATCH_AGENT_SYSTEM'] : undefined);
+  const system = options.noSystem === true ? null : explicitSystem !== undefined ? resolve(cwd, explicitSystem) : explicitHome !== undefined ? null : defaultSystemDir(platform, env);
+  return { home, project, system, homeOverridden: explicitHome !== undefined, platform, env };
+}
+
+/** The machine-wide configuration folder of a platform. */
+function defaultSystemDir(platform: NodeJS.Platform, env: Readonly<Record<string, string | undefined>>): string | null {
+  if (platform === 'win32') {
+    const data = env['ProgramData'] ?? env['PROGRAMDATA'];
+    return data !== undefined && data !== '' && isAbsolute(data) ? data : 'C:\\ProgramData';
+  }
+  if (platform === 'darwin') return '/Library/Application Support';
+  if (platform === 'linux') return '/etc';
+  return null;
 }
 
 function samePath(a: string, b: string): boolean {
@@ -89,6 +111,10 @@ interface Root {
 }
 
 function rootFor(spec: FileSpec, loc: Locations): Root | null {
+  if (spec.base === 'system') {
+    if (loc.system === null || spec.platforms?.includes(loc.platform) !== true) return null;
+    return { dir: loc.system, pattern: spec.pattern, keyPrefix: 'system:', logicalPrefix: '' };
+  }
   if (spec.base === 'project') return loc.project === null ? null : { dir: loc.project, pattern: spec.pattern, keyPrefix: 'project:', logicalPrefix: '' };
   if (spec.base === 'appdata') {
     const dir = appDataDir(loc);

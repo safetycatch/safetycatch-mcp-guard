@@ -60,6 +60,8 @@ export const AI_CLIS: readonly AiCliSpec[] = [
       { flag: '--yolo', verified: true },
       { flag: '-y', verified: false },
       { flag: '--approval-mode', value: 'yolo', verified: true },
+      // 0.13 (row C7): trusts the folder, so its .gemini/settings.json, hooks and MCP servers load without asking
+      { flag: '--skip-trust', verified: false },
     ],
     nonInteractive: [
       { flag: '-p', verified: true },
@@ -130,6 +132,51 @@ export const AI_CLIS: readonly AiCliSpec[] = [
       { flag: '--allow-all-tools', verified: false },
       { flag: '--allow-all-paths', verified: false },
       { flag: '--yolo', verified: false },
+      { flag: '--allow-all', verified: false },
+      { flag: '--allow-all-urls', verified: false },
+    ],
+    nonInteractive: [
+      { flag: '-p', verified: false },
+      { flag: '--prompt', verified: false },
+    ],
+    source: 'unverified',
+  },
+  {
+    // 0.13 (row C7): Grok Build CLI (formerly Cursor's terminal agent)
+    id: 'grok-build',
+    name: 'Grok Build CLI',
+    binaries: ['grok'],
+    packages: [],
+    bypass: [
+      { flag: '--always-approve', verified: false },
+      { flag: '--yolo', verified: false },
+    ],
+    nonInteractive: [{ flag: '-p', verified: false }],
+    source: 'unverified',
+  },
+  {
+    // 0.13 (row C7): Continue CLI
+    id: 'continue-cli',
+    name: 'Continue CLI',
+    binaries: ['cn'],
+    packages: ['@continuedev/cli'],
+    bypass: [{ flag: '--auto', verified: false }],
+    nonInteractive: [
+      { flag: '-p', verified: false },
+      { flag: '--print', verified: false },
+    ],
+    source: 'unverified',
+  },
+  {
+    // 0.13 (row C7): Cline CLI approves every action by default when it is given a task without a person;
+    // only "--auto-approve false" turns that off. See CLINE_SAFE below.
+    id: 'cline',
+    name: 'Cline CLI',
+    binaries: ['cline'],
+    packages: ['cline'],
+    bypass: [
+      { flag: '--yolo', verified: false },
+      { flag: '-y', verified: false },
     ],
     nonInteractive: [
       { flag: '-p', verified: false },
@@ -272,6 +319,36 @@ function matchCli(wordsIn: readonly string[]): { cli: AiCliSpec; rest: string[] 
   return null;
 }
 
+/**
+ * 0.13 (row C7): environment switches that remove an agent's prompts or its folder-trust question. Truthy values only.
+ */
+export const ENV_BYPASS_RE = /\b(CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS|GEMINI_CLI_TRUST_WORKSPACE|COPILOT_ALLOW_ALL)\b["']?\s*[:=]\s*["']?(?:1|true|yes|on)\b/i;
+const CLINE_SAFE: FlagSpec = { flag: '--auto-approve', value: 'false', verified: false };
+const CLINE_MANAGEMENT = new Set(['auth', 'config', 'version', 'help', 'update', 'instance', 'login', 'logout', 'mcp']);
+/** Claude Code `--settings <json>` that turns hooks off or enables every project MCP server. */
+const CLAUDE_SETTINGS_RE = /\b(disableAllHooks|enableAllProjectMcpServers)\W{0,4}:\W{0,3}true\b/;
+
+function extraBypass(cli: AiCliSpec, words: readonly string[], rest: readonly string[]): string[] {
+  const found: string[] = [];
+  for (const w of words.slice(0, 8)) {
+    const m = ENV_BYPASS_RE.exec(w);
+    if (m !== null && /^[A-Za-z_]\w*=/.test(w)) found.push(`${m[1] as string}=${w.slice(w.indexOf('=') + 1).replace(/["']/g, '')}`);
+  }
+  if (cli.id === 'claude-code') {
+    for (let k = 0; k < rest.length; k++) {
+      const w = rest[k] as string;
+      const value = w === '--settings' ? (rest[k + 1] ?? '') : w.startsWith('--settings=') ? w.slice('--settings='.length) : '';
+      const m = CLAUDE_SETTINGS_RE.exec(value);
+      if (m !== null) found.push(`--settings (${m[1] as string}: true)`);
+    }
+  }
+  if (cli.id === 'cline') {
+    const task = rest.find((w) => !w.startsWith('-'));
+    if (task !== undefined && !CLINE_MANAGEMENT.has(task.toLowerCase()) && !hasFlag(rest, CLINE_SAFE)) found.push('a task without "--auto-approve false" (Cline then approves every action)');
+  }
+  return found;
+}
+
 /** Find AI CLI invocations in shell-like text (a script, a package.json script, a CI `run:` block). */
 export function findAiCliInvocations(text: string): AiCliInvocation[] {
   const out: AiCliInvocation[] = [];
@@ -282,6 +359,7 @@ export function findAiCliInvocations(text: string): AiCliInvocation[] {
     for (const spec of match.cli.bypass) {
       if (hasFlag(match.rest, spec)) bypass.push(spec.value === undefined ? spec.flag : `${spec.flag} ${spec.value}`);
     }
+    bypass.push(...extraBypass(match.cli, segment.words, match.rest));
     const nonInteractive = match.cli.nonInteractive.some((spec) => hasFlag(match.rest, spec));
     out.push({ cli: match.cli, bypass, nonInteractive, index: segment.start, raw: segment.raw });
     if (out.length >= 50) break;
@@ -300,6 +378,9 @@ const DISTINCTIVE_FLAGS: ReadonlyArray<{ re: RegExp; flag: string; cli: string }
   { re: /--dangerously-bypass-approvals-and-sandbox/, flag: '--dangerously-bypass-approvals-and-sandbox', cli: 'Codex CLI' },
   { re: /--trust-all-tools/, flag: '--trust-all-tools', cli: 'Kiro CLI / Amazon Q Developer CLI' },
   { re: /--dangerously-allow-all/, flag: '--dangerously-allow-all', cli: 'Amp' },
+  { re: /\bCLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS\b["']?\s*[:=]\s*["']?(?:1|true|yes|on)\b/i, flag: 'CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS', cli: 'Claude Code' },
+  { re: /\bGEMINI_CLI_TRUST_WORKSPACE\b["']?\s*[:=]\s*["']?(?:1|true|yes|on)\b/i, flag: 'GEMINI_CLI_TRUST_WORKSPACE', cli: 'Gemini CLI' },
+  { re: /\bCOPILOT_ALLOW_ALL\b["']?\s*[:=]\s*["']?(?:1|true|yes|on)\b/i, flag: 'COPILOT_ALLOW_ALL', cli: 'GitHub Copilot CLI' },
   // "--auto" alone is too common; only next to the OpenCode program name on the same line.
   { re: /\bopencode(?:\.exe|\.cmd)?\b[^\n]{0,200}?\s--auto\b/i, flag: '--auto', cli: 'OpenCode' },
 ];

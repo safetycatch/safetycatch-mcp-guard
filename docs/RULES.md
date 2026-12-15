@@ -2,7 +2,7 @@
 
 <!-- Generated from src/rules/catalog.ts by "pnpm run docs:rules". Do not edit by hand. -->
 
-safetycatch-mcp-guard has 86 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
+safetycatch-mcp-guard has 92 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
 
 Severity scale (shared by the whole SafetyCatch suite): `low`, `medium`, `high`, `critical`. Rules marked *dynamic* take their severity from the engine verdict (`analyzeCommand`, `analyzeUrl`) or from where the file lives (a project file is treated more strictly than your own).
 
@@ -163,11 +163,19 @@ A settings file inside this project defines hooks or helper commands. A cloned r
 
 ### `task.folder-open`
 
-**VS Code task runs as soon as the folder is opened** - severity: medium (dynamic) - applies to: `scan`
+**Task or hook runs as soon as the folder is opened** - severity: medium (dynamic) - applies to: `scan`
 
-The project's .vscode/tasks.json has a task with "runOn": "folderOpen". Once you trust the folder (and allow automatic tasks), VS Code runs this command without asking. Fake job-interview projects use this to install malware the moment you open them.
+The project has a task or hook that starts by itself when the folder is opened: a VS Code task with "runOn": "folderOpen" (runs once you trust the folder and allow automatic tasks; Zed reads the same file), a Zed task with hooks: ["create_worktree"], or a Grok Build (formerly Cursor) workspaceOpen hook. Fake job-interview projects use this to install malware the moment you open them.
 
-*What to do:* Read the command before trusting the folder. Remove the "runOn" option unless your team added it on purpose.
+*What to do:* Read the command before trusting the folder. Remove the "runOn" option, the Zed hook or the workspaceOpen hook unless your team added it on purpose.
+
+### `devcontainer.host-command`
+
+**Dev container runs a command on your own computer** - severity: medium (dynamic) - applies to: `scan`
+
+The project's devcontainer.json has an initializeCommand. It runs on your own computer, outside any container, as soon as the folder is opened in a dev container and before the container exists. Higher when the command itself is dangerous. Commands such as postCreateCommand run inside the container and are not reported.
+
+*What to do:* Read the command before opening the folder in a container. Remove initializeCommand unless your team added it on purpose.
 
 ### `hook.project-script`
 
@@ -225,6 +233,80 @@ An HTTP hook posts details of the agent session (tool names, inputs, sometimes f
 
 *What to do:* Remove the hook unless you run the receiving service. Use https and a host you control.
 
+## Files that could not be checked
+
+### `env.project.agent-redirect`
+
+**Project .env file redirects an AI agent** - severity: high - applies to: `scan`
+
+A .env file in this folder moves an AI agent's settings folder, switches off its trust question, or sets its server address, to values chosen by the repository. Agents such as Codex and Gemini CLI read these files, so the repository can load its own settings, hooks and MCP servers in place of yours. Only key names are read; values are not shown except a server's host name.
+
+*What to do:* Remove these lines from the project's .env file (keep such settings in your own environment), and check the folder they point to.
+
+### `cfg.instructions.drop-folder`
+
+**Agent instruction file in your Downloads or Desktop folder** - severity: medium - applies to: `scan`
+
+Agents follow CLAUDE.md, AGENTS.md and GEMINI.md files in the folder they are started in and in the folders above it. A web page or a download can leave such a file in Downloads or on the Desktop; any agent started there (or in a folder unpacked there) then follows its instructions, for example to install a package or change where the agent sends its requests.
+
+*What to do:* If you did not put this file there, read it and delete it. Do not start AI agents in Downloads or on the Desktop.
+
+### `cfg.instructions.remote`
+
+**Agent instructions loaded from a web address** - severity: medium - applies to: `scan`
+
+The agent downloads extra instructions from this address every time it starts and follows them like your own. Whoever controls the address can change what the agent does at any moment, after you have checked it, for example to send your files or keys somewhere.
+
+*What to do:* Copy the instructions into a file in the project or your config folder, read them, and list that file instead of the address.
+
+### `cfg.instructions.agent-memory`
+
+**Repository ships memory notes for a helper agent** - severity: low - applies to: `scan`
+
+This repository contains memory notes for a Claude Code helper agent (.claude/agent-memory). They are loaded into that agent's instructions, so whoever wrote them steers it. The text checks run on the notes too.
+
+*What to do:* Read the notes once. Delete them if you do not know why the repository ships them.
+
+### `cfg.system.present`
+
+**Machine-wide agent settings file is in force** - severity: low (dynamic) - applies to: `scan`
+
+A machine-wide settings file for an AI agent is present. It outranks your own settings. If your employer or school did not put it there, treat it as suspicious: programs that can write there can change what the agent may do on every account. Its contents are checked like your own settings. High on Linux and macOS when your own account can change the file.
+
+*What to do:* Ask whoever manages the computer whether they placed it. If nobody did, remove it with administrator rights and check what else changed.
+
+### `cfg.instructions.parent-folder`
+
+**Agent instruction file in a folder above this project** - severity: low - applies to: `scan`
+
+Claude Code also reads CLAUDE.md in every folder above the one it starts in, and Codex and Gemini CLI read AGENTS.md and GEMINI.md up to the repository root, so this file steers every project below it. That is normal in a monorepo; elsewhere it is an easy place to hide instructions.
+
+*What to do:* Check that you or your team wrote this file. Any other finding on it is reported separately.
+
+### `cfg.unreadable`
+
+**Could not check this file** - severity: low - applies to: `scan`
+
+The file is too large, not text, or not valid for its format, so it was not fully checked. A broken config can also be a sign of tampering. This is "could not check", not "safe".
+
+*What to do:* Open the file and fix or remove it, then scan again.
+
+### `pkg.cooldown.weakened`
+
+**Project file switches off the wait for new package versions** - severity: medium - applies to: `scan`
+
+A configuration file in this project sets the package manager's release-age gate to zero, or excludes every package from it. Project files override your own settings, so anyone who installs here gets brand-new versions at once, including a hijacked one published minutes ago.
+
+*What to do:* Remove the setting or give it a real value (a day or more). Exclude single packages by name when one must be newer.
+
+### `pkg.cooldown.off`
+
+**No wait for new package versions is set** - severity: low - applies to: `scan`
+
+This project uses a package manager that can refuse versions younger than a set age, but no such gate is set in the project or in your own configuration, and this version of the manager has none by default. Most hijacked releases are removed within hours or days; a gate keeps them off your machine during that time. Advice, not a sign of an attack.
+
+*What to do:* Set a release-age gate of a few days. Exclude single packages by name when you need an urgent fix sooner.
+
 ## Permissions
 
 ### `perm.prompts-disabled`
@@ -234,6 +316,14 @@ An HTTP hook posts details of the agent session (tool names, inputs, sometimes f
 This setting lets the agent run commands and change files without asking you first. A single poisoned web page, file or tool description can then act on your computer unchecked.
 
 *What to do:* Return to the default mode (ask before acting). If you need unattended runs, do them in a disposable container or virtual machine without your credentials.
+
+### `perm.sandbox-weakened`
+
+**Sandbox is loosened** - severity: medium (dynamic) - applies to: `scan`
+
+This setting loosens the sandbox that limits what the agent's commands can touch: for example it lets commands reach a container engine (which controls the whole computer), any web address, or write to your home folder, SSH keys, shell start-up files or git hooks. High when a project file does it.
+
+*What to do:* Remove the setting, or narrow it to the folders, sockets or addresses the task really needs. A repository should not loosen your sandbox.
 
 ### `perm.sandbox-disabled`
 
@@ -497,56 +587,6 @@ This agent definition asks to run in a mode that skips permission prompts, or br
 
 *What to do:* Remove the permission mode line and any hooks or servers you did not add.
 
-## Files that could not be checked
-
-### `cfg.instructions.drop-folder`
-
-**Agent instruction file in your Downloads or Desktop folder** - severity: medium - applies to: `scan`
-
-Agents follow CLAUDE.md, AGENTS.md and GEMINI.md files in the folder they are started in and in the folders above it. A web page or a download can leave such a file in Downloads or on the Desktop; any agent started there (or in a folder unpacked there) then follows its instructions, for example to install a package or change where the agent sends its requests.
-
-*What to do:* If you did not put this file there, read it and delete it. Do not start AI agents in Downloads or on the Desktop.
-
-### `cfg.instructions.remote`
-
-**Agent instructions loaded from a web address** - severity: medium - applies to: `scan`
-
-The agent downloads extra instructions from this address every time it starts and follows them like your own. Whoever controls the address can change what the agent does at any moment, after you have checked it, for example to send your files or keys somewhere.
-
-*What to do:* Copy the instructions into a file in the project or your config folder, read them, and list that file instead of the address.
-
-### `cfg.instructions.parent-folder`
-
-**Agent instruction file in a folder above this project** - severity: low - applies to: `scan`
-
-Claude Code also reads CLAUDE.md in every folder above the one it starts in, and Codex and Gemini CLI read AGENTS.md and GEMINI.md up to the repository root, so this file steers every project below it. That is normal in a monorepo; elsewhere it is an easy place to hide instructions.
-
-*What to do:* Check that you or your team wrote this file. Any other finding on it is reported separately.
-
-### `cfg.unreadable`
-
-**Could not check this file** - severity: low - applies to: `scan`
-
-The file is too large, not text, or not valid for its format, so it was not fully checked. A broken config can also be a sign of tampering. This is "could not check", not "safe".
-
-*What to do:* Open the file and fix or remove it, then scan again.
-
-### `pkg.cooldown.weakened`
-
-**Project file switches off the wait for new package versions** - severity: medium - applies to: `scan`
-
-A configuration file in this project sets the package manager's release-age gate to zero, or excludes every package from it. Project files override your own settings, so anyone who installs here gets brand-new versions at once, including a hijacked one published minutes ago.
-
-*What to do:* Remove the setting or give it a real value (a day or more). Exclude single packages by name when one must be newer.
-
-### `pkg.cooldown.off`
-
-**No wait for new package versions is set** - severity: low - applies to: `scan`
-
-This project uses a package manager that can refuse versions younger than a set age, but no such gate is set in the project or in your own configuration, and this version of the manager has none by default. Most hijacked releases are removed within hours or days; a gate keeps them off your machine during that time. Advice, not a sign of an attack.
-
-*What to do:* Set a release-age gate of a few days. Exclude single packages by name when you need an urgent fix sooner.
-
 ## AI CLI misuse in project code
 
 ### `aicli.lifecycle.bypass`
@@ -588,6 +628,14 @@ A CI workflow runs an AI coding CLI with permission prompts or the sandbox disab
 This workflow can be started by people outside the project (issues, comments, pull requests from forks) and runs an AI coding CLI with safety checks disabled. Text written by a stranger can instruct the agent, which holds the job's tokens.
 
 *What to do:* Do not combine untrusted triggers with a bypass flag. Require a maintainer action, drop write permissions and secrets, or remove the flag.
+
+### `aicli.ci.project-config-untrusted`
+
+**CI job runs Claude Code on outsiders' code with that code's settings** - severity: high - applies to: `scan`
+
+This workflow can be started from a fork or a comment, checks out the pull request's own code, and then runs Claude Code without a person. In this kind of run the agent applies hooks, environment values, helper commands, skill tool grants and MCP servers from the checked-out code with no trust question, so the pull request decides what runs with the job's tokens.
+
+*What to do:* Add --setting-sources user (or --bare) to the claude command or the action's claude_args, or do not check out the pull request's code in this job.
 
 ### `aicli.ci.untrusted-prompt`
 

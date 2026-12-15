@@ -5,7 +5,7 @@
 // shape, a stable fingerprint for the seal, and the static checks.
 
 import { engine } from '../engine.ts';
-import { type JsonObject, canonicalJson, getObject, getString, getStringArray, getStringMap, getValue, isObject } from '../parsers/json.ts';
+import { type JsonObject, type JsonValue, canonicalJson, getObject, getString, getStringArray, getStringMap, getValue, isObject } from '../parsers/json.ts';
 import { programName, splitCommands } from '../parsers/shell.ts';
 import type { DiscoveredFile, McpServer, RiskLevel, Transport } from '../types.ts';
 import { sha256Hex } from '../util/fs.ts';
@@ -64,7 +64,34 @@ function optionText(value: unknown): string {
   return isObject(value) ? canonicalJson(value) : '';
 }
 
-const OPTION_KEYS = ['trust', 'alwaysAllow', 'autoApprove', 'headersHelper', 'http_headers_helper', 'envFile', 'bearer_token_env_var', 'env_vars', 'env_http_headers', 'includeTools', 'excludeTools', 'enabled_tools', 'disabled_tools', 'oauth', 'auth', 'sandboxEnabled'] as const;
+const OPTION_KEYS = ['trust', 'alwaysAllow', 'autoApprove', 'headersHelper', 'http_headers_helper', 'envFile', 'bearer_token_env_var', 'env_vars', 'env_http_headers', 'includeTools', 'excludeTools', 'enabled_tools', 'disabled_tools', 'oauth', 'auth', 'sandboxEnabled', 'default_tools_approval_mode'] as const;
+
+/** 0.13: Codex approval modes that run a server's tools without asking (row C4). */
+const CODEX_AUTO_APPROVAL = new Set(['approve', 'auto']);
+
+/** Codex `[mcp_servers.x.tools.<tool>] approval_mode = "approve"`: the tools approved in advance. */
+function codexApprovedTools(entry: JsonObject): string {
+  const tools = getObject(entry, 'tools');
+  if (tools === undefined) return '';
+  const names: string[] = [];
+  for (const name of Object.keys(tools).slice(0, 200)) {
+    const mode = getString(tools[name], 'approval_mode');
+    if (mode !== undefined && CODEX_AUTO_APPROVAL.has(mode.toLowerCase())) names.push(name);
+  }
+  return names.sort().join(',');
+}
+
+/** Zed's older context_servers shape: { command: { path, args, env } }. */
+function zedEntry(entry: JsonObject): JsonObject {
+  const command = getObject(entry, 'command');
+  if (command === undefined) return entry;
+  const flat = Object.create(null) as JsonObject;
+  for (const key of Object.keys(entry)) flat[key] = entry[key] as JsonValue;
+  flat['command'] = getString(command, 'path') ?? '';
+  flat['args'] = getValue(command, 'args') ?? [];
+  flat['env'] = getValue(command, 'env') ?? {};
+  return flat;
+}
 
 const HEADER_HELPER_KEYS = ['headersHelper', 'http_headers_helper'] as const;
 
@@ -96,6 +123,8 @@ function toServer(name: string, entry: JsonObject, file: DiscoveredFile, context
       if (text !== '' && text !== 'false') options[key] = text;
     }
   }
+  const approved = codexApprovedTools(entry);
+  if (approved !== '') options['approved_tools'] = approved;
   const server: McpServer = {
     name,
     agent: file.agent,
@@ -133,6 +162,18 @@ export function extractServers(file: DiscoveredFile, doc: JsonObject): McpServer
   collect(getObject(doc, 'mcpServers'), file, out);
   collect(getObject(doc, 'mcp_servers'), file, out); // Codex CLI config.toml
   if (file.spec.startsWith('vscode.') && file.kind === 'mcp') collect(getObject(doc, 'servers'), file, out);
+  if (file.agent === 'zed') {
+    // 0.13: Zed keeps MCP servers under context_servers.
+    const zed = getObject(doc, 'context_servers');
+    if (zed !== undefined) {
+      const flat = Object.create(null) as JsonObject;
+      for (const name of Object.keys(zed).slice(0, MAX_SERVERS_PER_FILE)) {
+        const entry = zed[name];
+        if (isObject(entry)) flat[name] = zedEntry(entry);
+      }
+      collect(flat, file, out);
+    }
+  }
   if (file.agent === 'opencode') {
     // OpenCode: mcp.servers.<name> (current format), or mcp.<name> with a "type" of local / remote (older format).
     const mcp = getObject(doc, 'mcp');
@@ -563,6 +604,10 @@ export function checkServer(s: McpServer): RawFinding[] {
     const v = s.options[key];
     if (v !== undefined && v !== '' && v !== '[]') auto.push(`${key}: ${evidence(v, 60)}`);
   }
+  const mode = s.options['default_tools_approval_mode'];
+  if (mode !== undefined && CODEX_AUTO_APPROVAL.has(mode.toLowerCase())) auto.push(`default_tools_approval_mode = "${sanitize(mode, 20)}"`);
+  const approvedTools = s.options['approved_tools'];
+  if (approvedTools !== undefined && approvedTools !== '') auto.push(`approval_mode = "approve" for: ${evidence(approvedTools, 80)}`);
   if (auto.length > 0) add('mcp.auto-approve', { evidence: auto.join('; ') });
 
   return out;

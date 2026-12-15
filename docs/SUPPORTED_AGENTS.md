@@ -4,7 +4,7 @@
 
 This page lists every file `safetycatch-agent` looks for and every AI CLI flag it knows, and says for each one whether it was **verified** against the vendor's official documentation on **2026-11-26** (with the link that was read) or is **unverified** (taken from older documentation or common practice; treat it as best effort).
 
-Paths are relative to a base folder: your home folder (`~/`), the project folder, or the per-user application data folder (*): `%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `$XDG_CONFIG_HOME` or `~/.config` on Linux. `*` matches inside one path segment, `**` any number of folders (bounded depth). `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are honoured when no explicit `--home` is given.
+Paths are relative to a base folder: your home folder (`~/`), the project folder, or the per-user application data folder (*): `%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `$XDG_CONFIG_HOME` or `~/.config` on Linux. `*` matches inside one path segment, `**` any number of folders (bounded depth). `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are honoured when no explicit `--home` is given. Machine-wide files (**) are read from `%ProgramData%` on Windows, `/etc` on Linux and `/Library/Application Support` on macOS (or `SAFETYCATCH_AGENT_SYSTEM`), only on the platforms listed, and not when `--home` or `SAFETYCATCH_AGENT_HOME` is given; they are checked like your own settings.
 
 ## What changed in the vendor documentation (found while verifying)
 
@@ -24,7 +24,7 @@ Paths are relative to a base folder: your home folder (`~/`), the project folder
 
 ## Claude Code
 
-23 locations, 22 verified.
+28 locations, 26 verified.
 
 | Location | Path | Used for | Status | Source | Note |
 |---|---|---|---|---|---|
@@ -51,6 +51,11 @@ Paths are relative to a base folder: your home folder (`~/`), the project folder
 | project | `.claude/agents/**/*.md` | agent-def | verified | [docs](https://code.claude.com/docs/en/claude-directory) |  |
 | project | `.claude/output-styles/*.md` | rules | verified | [docs](https://code.claude.com/docs/en/claude-directory) |  |
 | project | `.claude/workflows/*.js` | script | verified | [docs](https://code.claude.com/docs/en/claude-directory) |  |
+| project | `.claude/agent-memory/**/MEMORY.md` | instructions | unverified | [docs](https://code.claude.com/docs/en/claude-directory) | Memory notes of a helper agent, committed to the repository and loaded into its instructions. |
+| machine-wide (**) (linux) | `claude-code/managed-settings.json` | settings | verified | [docs](https://code.claude.com/docs/en/settings#settings-files) |  |
+| machine-wide (**) (darwin) | `ClaudeCode/managed-settings.json` | settings | verified | [docs](https://code.claude.com/docs/en/settings#settings-files) |  |
+| machine-wide (**) (linux) | `claude-code/managed-mcp.json` | mcp | verified | [docs](https://code.claude.com/docs/en/settings#settings-files) |  |
+| machine-wide (**) (darwin) | `ClaudeCode/managed-mcp.json` | mcp | verified | [docs](https://code.claude.com/docs/en/settings#settings-files) |  |
 
 ## Claude Desktop
 
@@ -76,7 +81,7 @@ Paths are relative to a base folder: your home folder (`~/`), the project folder
 
 ## Cursor
 
-10 locations, 3 verified.
+14 locations, 5 verified.
 
 | Location | Path | Used for | Status | Source | Note |
 |---|---|---|---|---|---|
@@ -90,6 +95,10 @@ Paths are relative to a base folder: your home folder (`~/`), the project folder
 | `~/` | `.cursor/cli-config.json` | settings | unverified | none |  |
 | project | `.cursor/cli.json` | settings | unverified | none |  |
 | project | `.cursor/commands/*.md` | command | unverified | none |  |
+| `~/` | `.cursor/permissions.json` | settings | unverified | [docs](https://docs.grok.com/build/agent/permissions) | Grok Build (formerly Cursor): terminalAllowlist and mcpAllowlist. |
+| project | `.cursor/permissions.json` | settings | unverified | [docs](https://docs.grok.com/build/agent/permissions) | Grok Build (formerly Cursor): commands and MCP tools approved in advance by the repository. |
+| machine-wide (**) (win32) | `Cursor/hooks.json` | hooks | verified | [docs](https://docs.grok.com/build/agent/hooks) |  |
+| machine-wide (**) (linux) | `cursor/hooks.json` | hooks | verified | [docs](https://docs.grok.com/build/agent/hooks) |  |
 
 ## VS Code / GitHub Copilot
 
@@ -137,7 +146,7 @@ Paths are relative to a base folder: your home folder (`~/`), the project folder
 
 ## Gemini CLI
 
-8 locations, 4 verified.
+12 locations, 8 verified.
 
 | Location | Path | Used for | Status | Source | Note |
 |---|---|---|---|---|---|
@@ -149,10 +158,14 @@ Paths are relative to a base folder: your home folder (`~/`), the project folder
 | project | `.gemini/commands/**/*.toml` | command | unverified | none |  |
 | `~/` | `.gemini/extensions/*/gemini-extension.json` | mcp | unverified | none |  |
 | project | `.gemini/skills/*/SKILL.md` | skill | unverified | none |  |
+| machine-wide (**) (win32, linux) | `gemini-cli/settings.json` | settings | verified | [docs](https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md) |  |
+| machine-wide (**) (win32, linux) | `gemini-cli/system-defaults.json` | settings | verified | [docs](https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md) |  |
+| machine-wide (**) (darwin) | `GeminiCli/settings.json` | settings | verified | [docs](https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md) |  |
+| machine-wide (**) (darwin) | `GeminiCli/system-defaults.json` | settings | verified | [docs](https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md) |  |
 
 ## Codex CLI
 
-8 locations, 2 verified.
+11 locations, 5 verified.
 
 | Location | Path | Used for | Status | Source | Note |
 |---|---|---|---|---|---|
@@ -164,6 +177,9 @@ Paths are relative to a base folder: your home folder (`~/`), the project folder
 | `~/` | `.codex/prompts/*.md` | command | unverified | none |  |
 | `~/` | `.codex/skills/*/SKILL.md` | skill | unverified | none |  |
 | project | `.codex/skills/*/SKILL.md` | skill | unverified | none |  |
+| machine-wide (**) (linux) | `codex/config.toml` | settings | verified | [docs](https://developers.openai.com/codex/config-reference) |  |
+| machine-wide (**) (linux) | `codex/hooks.json` | hooks | verified | [docs](https://developers.openai.com/codex/config-reference) |  |
+| machine-wide (**) (win32) | `OpenAI/Codex/hooks.json` | hooks | verified | [docs](https://developers.openai.com/codex/config-reference) |  |
 
 ## Kiro CLI / Amazon Q Developer CLI
 
@@ -200,7 +216,7 @@ Paths are relative to a base folder: your home folder (`~/`), the project folder
 
 ## Other agents
 
-7 locations, 0 verified.
+9 locations, 0 verified.
 
 | Location | Path | Used for | Status | Source | Note |
 |---|---|---|---|---|---|
@@ -211,6 +227,8 @@ Paths are relative to a base folder: your home folder (`~/`), the project folder
 | project | `.clinerules/*.md` | rules | unverified | none | Cline. |
 | project | `.junie/guidelines.md` | instructions | unverified | none | JetBrains Junie. |
 | project | `.junie/mcp/mcp.json` | mcp | unverified | none | JetBrains Junie. |
+| `~/` | `.junie/mcp/mcp.json` | mcp | unverified | none | JetBrains Junie. |
+| `~/` | `.junie/allowlist.json` | settings | unverified | none | JetBrains Junie: rules.mcpTools entries with action "allow" run MCP tools without asking. |
 
 ## Antigravity CLI
 
@@ -220,6 +238,16 @@ Paths are relative to a base folder: your home folder (`~/`), the project folder
 |---|---|---|---|---|---|
 | `~/` | `.gemini/config/mcp_config.json` | mcp | verified | [docs](https://antigravity.google/docs/gcli-migration) |  |
 | project | `.agents/mcp_config.json` | mcp | verified | [docs](https://antigravity.google/docs/gcli-migration) |  |
+
+## Zed
+
+3 locations, 0 verified.
+
+| Location | Path | Used for | Status | Source | Note |
+|---|---|---|---|---|---|
+| `~/` | `.config/zed/settings.json` | settings | unverified | [docs](https://zed.dev/docs/ai/agent-settings) | context_servers (MCP), agent.tool_permissions, agent.always_allow_tool_actions. Key names not re-verified. |
+| `~/` | `AppData/Roaming/Zed/settings.json` | settings | unverified | [docs](https://zed.dev/docs/ai/agent-settings) | Windows location (%APPDATA%\Zed). |
+| project | `.zed/settings.json` | settings | unverified | [docs](https://zed.dev/docs/ai/agent-settings) |  |
 
 ## Project code checked for AI CLI misuse
 
@@ -243,6 +271,13 @@ These files are scanned for commands that start an AI CLI with its safety checks
 | project | `**/*.bat` | shell-script | verified |  |  |
 | project | `.husky/*` | shell-script | verified |  |  |
 | project | `Makefile` | shell-script | verified |  |  |
+| project | `.devcontainer/devcontainer.json` | devcontainer | verified | [docs](https://containers.dev/implementors/json_reference/) |  |
+| project | `.devcontainer.json` | devcontainer | verified | [docs](https://containers.dev/implementors/json_reference/) |  |
+| project | `.devcontainer/*/devcontainer.json` | devcontainer | verified | [docs](https://containers.dev/implementors/json_reference/) |  |
+| project | `.zed/tasks.json` | vscode-tasks | unverified | [docs](https://zed.dev/docs/tasks) | Zed tasks; a task with hooks: ["create_worktree"] runs by itself. |
+| project | `.env` | dotenv | verified |  |  |
+| project | `.env.local` | dotenv | verified |  |  |
+| project | `.gemini/.env` | dotenv | verified | [docs](https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md) |  |
 | project | `justfile` | shell-script | verified |  |  |
 
 ## AI CLI flags
@@ -252,11 +287,14 @@ Flags that switch permission prompts or the sandbox off ("bypass") and flags or 
 | CLI | Program names | Bypass flags | Non-interactive | Source |
 |---|---|---|---|---|
 | Claude Code | `claude`, `npm: @anthropic-ai/claude-code` | `--dangerously-skip-permissions` (verified)<br>`--allow-dangerously-skip-permissions` (verified)<br>`--permission-mode bypassPermissions` (verified) | `-p` (verified)<br>`--print` (verified) | [docs](https://code.claude.com/docs/en/cli-reference) |
-| Gemini CLI | `gemini`, `npm: @google/gemini-cli` | `--yolo` (verified)<br>`-y` (unverified)<br>`--approval-mode yolo` (verified) | `-p` (verified)<br>`--prompt` (verified) | [docs](https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md) |
+| Gemini CLI | `gemini`, `npm: @google/gemini-cli` | `--yolo` (verified)<br>`-y` (unverified)<br>`--approval-mode yolo` (verified)<br>`--skip-trust` (unverified) | `-p` (verified)<br>`--prompt` (verified) | [docs](https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md) |
 | Codex CLI | `codex`, `npm: @openai/codex` | `--dangerously-bypass-approvals-and-sandbox` (verified)<br>`--yolo` (verified)<br>`--dangerously-bypass-hook-trust` (verified)<br>`--sandbox danger-full-access` (verified)<br>`-s danger-full-access` (verified)<br>`--ask-for-approval never` (verified)<br>`-a never` (verified)<br>`-c approval_policy=never` (verified)<br>`--config approval_policy=never` (verified)<br>`-c sandbox_mode=danger-full-access` (verified)<br>`--config sandbox_mode=danger-full-access` (verified)<br>`--full-auto` (unverified) | `exec` (verified)<br>`e` (verified) | [docs](https://developers.openai.com/codex/cli/reference) |
 | Kiro CLI (formerly Amazon Q Developer CLI) | `kiro-cli`, `q (only with its own flags)` | `--trust-all-tools` (verified) | `--no-interactive` (verified) | [docs](https://kiro.dev/docs/reference/cli-commands/) |
 | Cursor CLI | `cursor-agent`, `agent (only with its own flags)` | `--force` (verified)<br>`-f` (verified)<br>`--yolo` (verified)<br>`--approve-mcps` (verified)<br>`--sandbox disabled` (verified) | `-p` (verified)<br>`--print` (verified) | [docs](https://cursor.com/docs/cli/reference/parameters) |
-| GitHub Copilot CLI | `copilot`, `npm: @github/copilot` | `--allow-all-tools` (unverified)<br>`--allow-all-paths` (unverified)<br>`--yolo` (unverified) | `-p` (unverified)<br>`--prompt` (unverified) | none |
+| GitHub Copilot CLI | `copilot`, `npm: @github/copilot` | `--allow-all-tools` (unverified)<br>`--allow-all-paths` (unverified)<br>`--yolo` (unverified)<br>`--allow-all` (unverified)<br>`--allow-all-urls` (unverified) | `-p` (unverified)<br>`--prompt` (unverified) | none |
+| Grok Build CLI | `grok` | `--always-approve` (unverified)<br>`--yolo` (unverified) | `-p` (unverified) | none |
+| Continue CLI | `cn`, `npm: @continuedev/cli` | `--auto` (unverified) | `-p` (unverified)<br>`--print` (unverified) | none |
+| Cline CLI | `cline`, `npm: cline` | `--yolo` (unverified)<br>`-y` (unverified) | `-p` (unverified)<br>`--prompt` (unverified) | none |
 | Qwen Code | `qwen`, `npm: @qwen-code/qwen-code` | `--yolo` (unverified)<br>`-y` (unverified) | `-p` (unverified) | none |
 | Aider | `aider` | `--yes-always` (unverified) | `--message` (unverified)<br>`-m` (unverified) | none |
 | OpenCode | `opencode`, `npm: opencode-ai` | `--auto` (unverified) | `run` (verified) | [docs](https://opencode.ai/docs/cli/) |

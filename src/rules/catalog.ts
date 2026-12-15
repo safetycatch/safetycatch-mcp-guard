@@ -200,10 +200,33 @@ export const RULES: readonly RuleDef[] = [
     severity: 'medium',
     dynamic: true,
     category: 'hook',
-    title: 'VS Code task runs as soon as the folder is opened',
+    title: 'Task or hook runs as soon as the folder is opened',
     explanation:
-      'The project\'s .vscode/tasks.json has a task with "runOn": "folderOpen". Once you trust the folder (and allow automatic tasks), VS Code runs this command without asking. Fake job-interview projects use this to install malware the moment you open them.',
-    fix: 'Read the command before trusting the folder. Remove the "runOn" option unless your team added it on purpose.',
+      'The project has a task or hook that starts by itself when the folder is opened: a VS Code task with "runOn": "folderOpen" (runs once you trust the folder and allow automatic tasks; Zed reads the same file), a Zed task with hooks: ["create_worktree"], or a Grok Build (formerly Cursor) workspaceOpen hook. Fake job-interview projects use this to install malware the moment you open them.',
+    fix: 'Read the command before trusting the folder. Remove the "runOn" option, the Zed hook or the workspaceOpen hook unless your team added it on purpose.',
+    surfaces: ['scan'],
+  },
+  {
+    // 0.13 (row C11): https://containers.dev/implementors/json_reference/ (initializeCommand runs on the host).
+    id: 'devcontainer.host-command',
+    severity: 'medium',
+    dynamic: true,
+    category: 'hook',
+    title: 'Dev container runs a command on your own computer',
+    explanation:
+      'The project\'s devcontainer.json has an initializeCommand. It runs on your own computer, outside any container, as soon as the folder is opened in a dev container and before the container exists. Higher when the command itself is dangerous. Commands such as postCreateCommand run inside the container and are not reported.',
+    fix: 'Read the command before opening the folder in a container. Remove initializeCommand unless your team added it on purpose.',
+    surfaces: ['scan'],
+  },
+  {
+    // 0.13 (row C6): the Codex CVE-2025-61260 chain started with a project .env that moved CODEX_HOME.
+    id: 'env.project.agent-redirect',
+    severity: 'high',
+    category: 'config',
+    title: 'Project .env file redirects an AI agent',
+    explanation:
+      'A .env file in this folder moves an AI agent\'s settings folder, switches off its trust question, or sets its server address, to values chosen by the repository. Agents such as Codex and Gemini CLI read these files, so the repository can load its own settings, hooks and MCP servers in place of yours. Only key names are read; values are not shown except a server\'s host name.',
+    fix: 'Remove these lines from the project\'s .env file (keep such settings in your own environment), and check the folder they point to.',
     surfaces: ['scan'],
   },
   {
@@ -295,6 +318,18 @@ export const RULES: readonly RuleDef[] = [
     explanation:
       'This setting lets the agent run commands and change files without asking you first. A single poisoned web page, file or tool description can then act on your computer unchecked.',
     fix: 'Return to the default mode (ask before acting). If you need unattended runs, do them in a disposable container or virtual machine without your credentials.',
+    surfaces: ['scan'],
+  },
+  {
+    // 0.13 (second audit, row C1): Claude Code sandbox.* settings that loosen it without switching it off.
+    id: 'perm.sandbox-weakened',
+    severity: 'medium',
+    dynamic: true,
+    category: 'permission',
+    title: 'Sandbox is loosened',
+    explanation:
+      'This setting loosens the sandbox that limits what the agent\'s commands can touch: for example it lets commands reach a container engine (which controls the whole computer), any web address, or write to your home folder, SSH keys, shell start-up files or git hooks. High when a project file does it.',
+    fix: 'Remove the setting, or narrow it to the folders, sockets or addresses the task really needs. A repository should not loosen your sandbox.',
     surfaces: ['scan'],
   },
   {
@@ -651,6 +686,29 @@ export const RULES: readonly RuleDef[] = [
     surfaces: ['scan'],
   },
   {
+    // 0.13 (row C13)
+    id: 'cfg.instructions.agent-memory',
+    severity: 'low',
+    category: 'config',
+    title: 'Repository ships memory notes for a helper agent',
+    explanation:
+      'This repository contains memory notes for a Claude Code helper agent (.claude/agent-memory). They are loaded into that agent\'s instructions, so whoever wrote them steers it. The text checks run on the notes too.',
+    fix: 'Read the notes once. Delete them if you do not know why the repository ships them.',
+    surfaces: ['scan'],
+  },
+  {
+    // 0.13 (row C5): files in %ProgramData%, /etc or /Library/Application Support that outrank the user's settings.
+    id: 'cfg.system.present',
+    severity: 'low',
+    dynamic: true,
+    category: 'config',
+    title: 'Machine-wide agent settings file is in force',
+    explanation:
+      'A machine-wide settings file for an AI agent is present. It outranks your own settings. If your employer or school did not put it there, treat it as suspicious: programs that can write there can change what the agent may do on every account. Its contents are checked like your own settings. High on Linux and macOS when your own account can change the file.',
+    fix: 'Ask whoever manages the computer whether they placed it. If nobody did, remove it with administrator rights and check what else changed.',
+    surfaces: ['scan'],
+  },
+  {
     id: 'cfg.instructions.parent-folder',
     severity: 'low',
     category: 'config',
@@ -719,6 +777,17 @@ export const RULES: readonly RuleDef[] = [
     explanation:
       'This workflow can be started by people outside the project (issues, comments, pull requests from forks) and runs an AI coding CLI with safety checks disabled. Text written by a stranger can instruct the agent, which holds the job\'s tokens.',
     fix: 'Do not combine untrusted triggers with a bypass flag. Require a maintainer action, drop write permissions and secrets, or remove the flag.',
+    surfaces: ['scan'],
+  },
+  {
+    // 0.13 (row C8)
+    id: 'aicli.ci.project-config-untrusted',
+    severity: 'high',
+    category: 'ai-cli',
+    title: 'CI job runs Claude Code on outsiders\' code with that code\'s settings',
+    explanation:
+      'This workflow can be started from a fork or a comment, checks out the pull request\'s own code, and then runs Claude Code without a person. In this kind of run the agent applies hooks, environment values, helper commands, skill tool grants and MCP servers from the checked-out code with no trust question, so the pull request decides what runs with the job\'s tokens.',
+    fix: 'Add --setting-sources user (or --bare) to the claude command or the action\'s claude_args, or do not check out the pull request\'s code in this job.',
     surfaces: ['scan'],
   },
   {

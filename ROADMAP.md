@@ -36,6 +36,16 @@ Where safetycatch-mcp-guard goes after 0.10.0. Items are ordered inside each gro
 - The MCP 2026-07-28 revision is stateless and moves more responsibility to clients; a client-side pinning layer is more valuable than before (see "MCP pinning proxy").
 - Tool results, not only tool descriptions, carry injections; scanning results needs the proxy or PostToolUse hooks.
 
+## From the second audit, not done in 0.13.0
+
+- **Plugin sources** (row C12): `plugin.source.command`, `plugin.source.plain-http`, `plugin.mcp.remote-bundle` for `.claude-plugin/marketplace.json` and `plugin.json` entries. Needs a reader for the marketplace format.
+- **More project grant files** (row C10, rest): `.grok/config.toml` permission rules and `permission_mode`, Devin `.devin/config.json` `permissions.allow` and `hooks`.
+- **More helper command keys** (row C2, rest): Codex `otel.headers_helper`, `gateway_oauth.credential_export.command`, `desktop.custom_file_handlers.*.command`.
+- **Who can write a machine-wide file on Windows** (row C5): needs the file's access list (`icacls` or a native call); today only Linux and macOS raise `cfg.system.present` to high. The Claude Code policy value in `HKCU\\SOFTWARE\\Policies\\ClaudeCode` is not read (would need `reg.exe`, opt-in).
+- **`*.code-workspace`** settings and tasks blocks (row C9).
+- **The false-alarm list of the second audit** (unanchored globs, `mcp.runner.unpinned` in user scope, notification hooks, `.example` files, attack examples in documentation, release-age defaults of current package managers).
+- **Registry housekeeping**: documentation URLs that moved (cursor.com to docs.grok.com, developers.openai.com to learn.chatgpt.com) and entries to re-mark verified or legacy.
+
 ## Known gaps (also listed in the README)
 
 - Static analysis only; `--probe` sees one moment in time.

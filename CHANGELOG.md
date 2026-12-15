@@ -4,6 +4,32 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-16
+
+The remaining rows of the second audit's settings-and-trust table (C1, C3 to C9, C11, C13). New locations are marked "not verified" in docs/SUPPORTED_AGENTS.md where the vendor's page was not re-read.
+
+### Added
+
+- **Machine-wide settings files** (`cfg.system.present`, low): Gemini CLI, Codex, Grok Build (formerly Cursor) and Claude Code managed files in `%ProgramData%`, `/etc` or `/Library/Application Support`, which outrank your own settings. Their contents go through the same checks as your own files. On Linux and macOS the finding is high when your own (non-root) account can change the file. On Windows nothing is claimed about who can write the file, because Node cannot read its access list; the Claude Code policy value in the registry is not read either (it would mean starting `reg.exe`). Skipped when `--home` or `SAFETYCATCH_AGENT_HOME` is given, unless `SAFETYCATCH_AGENT_SYSTEM` names the folder.
+- **`perm.sandbox-weakened`**: Claude Code `sandbox` settings that loosen it without switching it off: weaker nested sandbox or network isolation, all Unix sockets or a container-engine socket, a bare `*` domain, writing to the home folder, a root, `~/.ssh`, shell start-up files or `.git/hooks`, and, in a project file, `enabled: false` or proxy ports. High in a project file, medium in your own.
+- **`env.project.agent-redirect`** (high): a project `.env`, `.env.local` or `.gemini/.env` that moves an agent's settings folder (`CODEX_HOME`, `GEMINI_CLI_SYSTEM_SETTINGS_PATH`, `COPILOT_HOME` and others), switches on `GEMINI_CLI_TRUST_WORKSPACE`, `COPILOT_ALLOW_ALL` or `AIDER_YES_ALWAYS`, or sets Gemini CLI's server address. Only key names are read; values are never kept or shown, except the host of a server address. `.env.example` is not read. This is the first step of the Codex CVE-2025-61260 chain.
+- **`aicli.ci.project-config-untrusted`** (high): a workflow started by `pull_request_target`, comments or `workflow_run` checks out the pull request's code and runs `claude -p` or the Claude Code action without `--setting-sources user` or `--bare`, so the checked-out code's hooks, environment values and MCP servers apply with no trust question.
+- **`devcontainer.host-command`** (medium, higher when the command is dangerous): `initializeCommand` in `.devcontainer/devcontainer.json`, `.devcontainer.json` or `.devcontainer/<name>/devcontainer.json` runs on your computer before the container exists. `postCreateCommand` and the other in-container commands are not reported.
+- **`cfg.instructions.agent-memory`** (low): `.claude/agent-memory/**/MEMORY.md` committed to a repository; the text checks run on it too.
+- **Zed**: `~/.config/zed/settings.json`, `%APPDATA%\\Zed\\settings.json` and `.zed/settings.json` (`context_servers` are checked as MCP servers, in both the current and the older `command: { path }` shape; `agent.tool_permissions` with `default: "allow"`; `agent.always_allow_tool_actions`), and `.zed/tasks.json`.
+- **JetBrains Junie** `~/.junie/allowlist.json` (`rules.mcpTools` with `action: "allow"`) and the user-level `~/.junie/mcp/mcp.json`.
+- **Grok Build `permissions.json`** (`.cursor/permissions.json`, user and project): `terminalAllowlist: ["*"]` or a bare risky program, and `mcpAllowlist` (high in a project file with a wildcard).
+
+### Changed
+
+- **`mcp.auto-approve`** also covers Codex `default_tools_approval_mode = "approve"` or `"auto"` and per-tool `approval_mode = "approve"`, Zed and Junie allow entries and Grok Build's `mcpAllowlist`.
+- **`task.folder-open`** also covers a Zed task with `hooks: ["create_worktree"]` and a project Grok Build `workspaceOpen` hook. Its text now says the VS Code task runs only once automatic tasks are allowed.
+- **AI CLI switches**: Gemini CLI `--skip-trust`; Copilot CLI `--allow-all` and `--allow-all-urls`; Grok Build CLI `grok --always-approve`; Continue CLI `cn --auto`; Cline given a task without `--auto-approve false` (its default approves everything); `claude --settings` that sets `disableAllHooks` or `enableAllProjectMcpServers`; and the environment switches `CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS`, `GEMINI_CLI_TRUST_WORKSPACE` and `COPILOT_ALLOW_ALL` in front of a command, in a workflow's `env:` block or exported on another line of a script. All marked "not verified".
+- **VS Code chat settings**: `chat.tools.edits.autoApprove` for everything or for `.vscode`, `.github` or `.claude` (`perm.auto-mode`, high in a project file), `chat.tools.urls.autoApprove` with `*`, `chat.tools.terminal.ignoreDefaultAutoApproveRules`, and in a project file `chat.mcp.discovery.enabled`, `chat.pluginLocations` and `chat.plugins.marketplaces`.
+- **Endpoint keys**: `ANTHROPIC_BEDROCK_MANTLE_BASE_URL`, `ANTHROPIC_GOOGLE_CLOUD_BASE_URL` and `GOOGLE_VERTEX_BASE_URL`; `ANTHROPIC_CUSTOM_HEADERS` and `ANTHROPIC_AUTH_TOKEN` when a project file sets them (value hidden); Codex `openai_base_url` and `chatgpt_base_url` in a project file.
+- A project dev container, Zed task or Grok Build hooks file made unreadable on purpose is treated like the other files that can start programs (`cfg.unreadable` high or critical).
+- 80 new tests (1,015); 92 rules. Built and tested with detection engine 0.1.33. A new machine-wide file appears in `verify` as a change the first time it is seen.
+
 ## [0.12.0] - 2026-12-15
 
 Fixes from the third audit (a multi-agent review of the code against attacks seen in 2026).

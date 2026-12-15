@@ -16,6 +16,7 @@ export type AgentId =
   | 'kiro-cli'
   | 'opencode'
   | 'antigravity'
+  | 'zed'
   | 'other'
   | 'shared'
   | 'project-code';
@@ -39,7 +40,9 @@ export type FileKind =
   | 'skill-script' // a script bundled in a skill folder
   | 'hook-script' // 0.9: a script in an agent or editor folder that a project hook or folder-open task runs
   | 'ci-workflow'
-  | 'vscode-tasks'; // .vscode/tasks.json (tasks that can run when the folder opens)
+  | 'vscode-tasks' // .vscode/tasks.json and .zed/tasks.json (tasks that can run when the folder opens)
+  | 'devcontainer' // 0.13: devcontainer.json (initializeCommand runs on the host before the container exists)
+  | 'dotenv'; // 0.13: project .env files, read for key names only (values are never kept or shown, except an endpoint's host)
 
 export type FileFormat = 'json' | 'toml' | 'yaml' | 'markdown' | 'text';
 

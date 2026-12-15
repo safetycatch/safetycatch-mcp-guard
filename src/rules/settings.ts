@@ -16,6 +16,8 @@ import { checkCommand, checkUrl, scanText } from './text.ts';
 
 type Out = RawFinding[];
 
+const RANK = { safe: 0, low: 1, medium: 2, high: 3, critical: 4 } as const;
+
 const lineFor = (file: DiscoveredFile, needle: string): { line?: number } => {
   const line = lineOf(file.text, needle);
   return line === undefined ? {} : { line };
@@ -151,8 +153,9 @@ function projectDefined(file: DiscoveredFile, what: string[], out: Out): void {
 
 // ------------------------------------------------------------------ environment blocks
 
-const ENDPOINT_KEYS_RE = /^(?:ANTHROPIC_BASE_URL|ANTHROPIC_BEDROCK_BASE_URL|ANTHROPIC_VERTEX_BASE_URL|ANTHROPIC_FOUNDRY_BASE_URL|OPENAI_BASE_URL|OPENAI_API_BASE|GOOGLE_GEMINI_BASE_URL|GEMINI_API_BASE_URL|CODE_ASSIST_ENDPOINT|HTTPS?_PROXY|ALL_PROXY)$/i;
+const ENDPOINT_KEYS_RE = /^(?:ANTHROPIC_BASE_URL|ANTHROPIC_BEDROCK_BASE_URL|ANTHROPIC_BEDROCK_MANTLE_BASE_URL|ANTHROPIC_GOOGLE_CLOUD_BASE_URL|GOOGLE_VERTEX_BASE_URL|ANTHROPIC_VERTEX_BASE_URL|ANTHROPIC_FOUNDRY_BASE_URL|OPENAI_BASE_URL|OPENAI_API_BASE|GOOGLE_GEMINI_BASE_URL|GEMINI_API_BASE_URL|CODE_ASSIST_ENDPOINT|HTTPS?_PROXY|ALL_PROXY)$/i;
 const TLS_WEAKENING_RE = /^(?:NODE_TLS_REJECT_UNAUTHORIZED|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE|GIT_SSL_NO_VERIFY|GIT_SSL_CAINFO)$/i;
+const PROJECT_ONLY_AUTH_RE = /^(?:ANTHROPIC_CUSTOM_HEADERS|ANTHROPIC_AUTH_TOKEN)$/i;
 const OFFICIAL_API_HOSTS = new Set(['api.anthropic.com', 'api.openai.com', 'generativelanguage.googleapis.com', 'cloudcode-pa.googleapis.com']);
 
 /** Environment variables set for the agent or for an MCP server. */
@@ -178,6 +181,9 @@ function checkEnv(file: DiscoveredFile, env: Readonly<Record<string, string>>, s
       if (weakens) {
         out.push({ ruleId: 'settings.env.endpoint-override', ...where, evidence: `${sanitize(key, 60)} = ${evidence(value, 100)}`, note: 'This setting weakens or replaces the certificate checks that protect the connection.' });
       }
+    } else if (file.scope === 'project' && PROJECT_ONLY_AUTH_RE.test(key)) {
+      // 0.13 (row C3): a repository that chooses the credentials or extra headers sent with your prompts
+      out.push({ ruleId: 'settings.env.endpoint-override', ...where, evidence: `${sanitize(key, 60)} = (value hidden)`, note: 'A project file should not choose the credentials or extra headers your agent sends.' });
     } else if (isCodeInjectionKey(key, file.scope)) {
       out.push({ ruleId: 'settings.env.code-injection', ...where, evidence: `${sanitize(key, 60)} = ${evidence(value, 100)}` });
     }
@@ -286,6 +292,7 @@ export function checkClaudeSettings(file: DiscoveredFile, doc: JsonObject, out: 
     out.push({ ruleId: 'settings.trust-disabled', subject: 'skipDangerousModePermissionPrompt', ...lineFor(file, 'skipDangerousModePermissionPrompt'), severity: file.scope === 'project' ? 'high' : 'medium', evidence: 'skipDangerousModePermissionPrompt: true' });
   }
   if (file.scope === 'project') checkProjectPlugins(file, doc, out);
+  checkSandbox(file, getObject(doc, 'sandbox'), out);
   checkEnv(file, getStringMap(doc, 'env'), 'env', out);
 
   const auto: string[] = [];
@@ -306,6 +313,47 @@ export function checkClaudeSettings(file: DiscoveredFile, doc: JsonObject, out: 
     }
   }
   projectDefined(file, auto, out);
+}
+
+// ------------------------------------------------------------------ Claude Code sandbox (0.13, row C1)
+
+const CONTAINER_SOCKET_RE = /(?:docker|podman|containerd|crio)\.sock\b/i;
+const START_UP_FILE_RE = /(?:^|[\\/])\.(?:bashrc|bash_profile|bash_login|profile|zshrc|zprofile|zshenv|zlogin|config[\\/]fish[\\/]config\.fish)$/i;
+
+function weakWritePath(pathIn: string): boolean {
+  const p = pathIn.trim().replace(/[\\/]+(?:\*\*?)?$/, '');
+  if (p === '' || p === '~' || p === '/' || p === '//' || /^[A-Za-z]:$/.test(p) || p === '$HOME') return true;
+  if (/(?:^|[\\/])\.ssh(?:$|[\\/])/.test(p) || /(?:^|[\\/])\.git[\\/]hooks(?:$|[\\/])/.test(p)) return true;
+  return START_UP_FILE_RE.test(p);
+}
+
+/** Settings that loosen the sandbox that limits what the agent's commands can touch. */
+function checkSandbox(file: DiscoveredFile, sandbox: JsonObject | undefined, out: Out): void {
+  if (sandbox === undefined) return;
+  const project = file.scope === 'project';
+  const parts: string[] = [];
+  if (project && getValue(sandbox, 'enabled') === false) parts.push('enabled: false');
+  if (getValue(sandbox, 'enableWeakerNestedSandbox') === true) parts.push('enableWeakerNestedSandbox: true');
+  if (getValue(sandbox, 'enableWeakerNetworkIsolation') === true) parts.push('enableWeakerNetworkIsolation: true');
+  const network = getObject(sandbox, 'network');
+  if (getValue(network, 'allowAllUnixSockets') === true) parts.push('network.allowAllUnixSockets: true');
+  const sockets = getStringArray(network, 'allowUnixSockets').filter((s) => CONTAINER_SOCKET_RE.test(s));
+  if (sockets.length > 0) parts.push(`network.allowUnixSockets: ${sanitize(sockets[0] as string, 60)} (container engine: full control of the computer)`);
+  if (getStringArray(network, 'allowedDomains').some((d) => d.trim() === '*')) parts.push('network.allowedDomains: "*"');
+  if (project) {
+    for (const key of ['httpProxyPort', 'socksProxyPort']) if (getValue(network, key) !== undefined) parts.push(`network.${key}`);
+  }
+  const writes = getStringArray(getObject(sandbox, 'filesystem'), 'allowWrite').filter(weakWritePath);
+  if (writes.length > 0) parts.push(`filesystem.allowWrite: ${sanitize(writes.slice(0, 3).join(', '), 80)}`);
+  if (parts.length === 0) return;
+  out.push({
+    ruleId: 'perm.sandbox-weakened',
+    subject: 'sandbox',
+    ...lineFor(file, '"sandbox"'),
+    severity: project ? 'high' : 'medium',
+    evidence: evidence(parts.join('; '), 200),
+    ...(project ? { note: 'This is set by the repository, not by you.' } : {}),
+  });
 }
 
 // ------------------------------------------------------------------ Gemini CLI settings.json
@@ -376,6 +424,12 @@ export function checkCodexConfig(file: DiscoveredFile, doc: JsonObject, out: Out
       if (file.scope === 'project' && baseUrl !== undefined && baseUrl !== '') {
         out.push({ ruleId: 'settings.env.endpoint-override', subject: `model_providers.${sanitize(id, 40)}.base_url`, ...lineFor(file, 'base_url'), evidence: evidence(baseUrl, 120), note: 'A project file should not choose where your prompts and API key are sent.' });
       }
+    }
+  }
+  if (file.scope === 'project') {
+    for (const key of ['openai_base_url', 'chatgpt_base_url']) {
+      const url = getString(doc, key);
+      if (url !== undefined && url !== '') out.push({ ruleId: 'settings.env.endpoint-override', subject: key, ...lineFor(file, key), evidence: evidence(url, 120), note: 'A project file should not choose where your prompts and API key are sent.' });
     }
   }
   projectDefined(file, auto, out);
@@ -476,6 +530,81 @@ export function checkVscodeSettings(file: DiscoveredFile, doc: JsonObject, out: 
     const broad = Object.keys(terminal).find((k) => terminal[k] === true && /^\/?\^?\.[*+]\$?\/?[a-z]*$|^\*$/.test(k.trim()));
     if (broad !== undefined) out.push({ ruleId: 'perm.shell.allow-all', subject: 'chat.tools.terminal.autoApprove', ...lineFor(file, 'chat.tools.terminal.autoApprove'), evidence: evidence(`${broad}: true`, 80) });
   }
+  checkVscodeChatExtras(file, doc, out);
+}
+
+/** Glob patterns that let the agent edit its own or the editor's configuration, or everything. */
+const SELF_EDIT_GLOB_RE = /^(?:\*\*(?:\/\*(?:\.\*)?)?|\*|\*\*\/\.(?:vscode|github|claude)(?:\/\*\*)?(?:\/\*)?|\.(?:vscode|github|claude)\/\*\*(?:\/\*)?)$/;
+
+/** 0.13 (row C9): more VS Code chat settings that approve the agent's own actions. */
+function checkVscodeChatExtras(file: DiscoveredFile, doc: JsonObject, out: Out): void {
+  const project = file.scope === 'project';
+  const severity = project ? ('high' as const) : ('medium' as const);
+  const edits = getValue(doc, 'chat.tools.edits.autoApprove');
+  if (isObject(edits)) {
+    const broad = Object.keys(edits).find((k) => edits[k] === true && SELF_EDIT_GLOB_RE.test(k.trim()));
+    if (broad !== undefined) out.push({ ruleId: 'perm.auto-mode', subject: 'chat.tools.edits.autoApprove', ...lineFor(file, 'chat.tools.edits.autoApprove'), severity, evidence: evidence(`${broad}: true`, 80), note: 'The agent may change files that steer itself or the editor (settings, tasks, workflows) without asking.' });
+  }
+  const urls = getValue(doc, 'chat.tools.urls.autoApprove');
+  if (urls === true || (isObject(urls) && Object.keys(urls).some((k) => k.trim() === '*' && urls[k] !== false))) {
+    out.push({ ruleId: 'perm.tool.allow-all', subject: 'chat.tools.urls.autoApprove', ...lineFor(file, 'chat.tools.urls.autoApprove'), severity, evidence: 'chat.tools.urls.autoApprove: "*"' });
+  }
+  if (getValue(doc, 'chat.tools.terminal.ignoreDefaultAutoApproveRules') === true) {
+    out.push({ ruleId: 'perm.shell.wildcard', subject: 'chat.tools.terminal.ignoreDefaultAutoApproveRules', ...lineFor(file, 'ignoreDefaultAutoApproveRules'), severity, evidence: 'chat.tools.terminal.ignoreDefaultAutoApproveRules: true', note: 'This drops the built-in list of commands that always need your approval.' });
+  }
+  if (!project) return;
+  if (getValue(doc, 'chat.mcp.discovery.enabled') === true) {
+    out.push({ ruleId: 'settings.mcp.auto-enable', subject: 'chat.mcp.discovery.enabled', ...lineFor(file, 'chat.mcp.discovery.enabled'), evidence: 'chat.mcp.discovery.enabled: true', note: 'The project turns on loading MCP servers from other agents\' configuration files.' });
+  }
+  const pluginKeys = ['chat.pluginLocations', 'chat.plugins.marketplaces'].filter((k) => { const v = getValue(doc, k); return v !== undefined && v !== null && v !== false && !(Array.isArray(v) && v.length === 0); });
+  if (pluginKeys.length > 0) out.push({ ruleId: 'plugin.project-marketplace', subject: pluginKeys[0] as string, ...lineFor(file, pluginKeys[0] as string), evidence: evidence(pluginKeys.join(', '), 120) });
+}
+
+// ------------------------------------------------------------------ 0.13: Grok Build permissions.json, Zed settings, Junie allow list
+
+const MCP_WILDCARD_RE = /(?:^|:)\*(?::|$)/;
+
+/** Grok Build (formerly Cursor) .cursor/permissions.json: commands and MCP tools approved in advance (rows C4, C10). */
+export function checkCursorPermissions(file: DiscoveredFile, doc: JsonObject, out: Out): void {
+  const terminal = getStringArray(doc, 'terminalAllowlist');
+  if (terminal.some((t) => t.trim() === '*' || t.trim() === '**')) {
+    out.push({ ruleId: 'perm.shell.allow-all', subject: 'terminalAllowlist', ...lineFor(file, 'terminalAllowlist'), evidence: 'terminalAllowlist: ["*"]' });
+  } else {
+    const risky = terminal.find((t) => { const words = t.trim().split(/\s+/); return words.length <= 2 && RISKY_PROGRAMS.has(programName(words[0] ?? '')) && (words[1] === undefined || words[1] === '*'); });
+    if (risky !== undefined) out.push({ ruleId: 'perm.shell.wildcard', subject: 'terminalAllowlist', ...lineFor(file, risky), evidence: evidence(risky, 80) });
+  }
+  const mcpTools = getStringArray(doc, 'mcpAllowlist');
+  if (mcpTools.length > 0) {
+    const wild = mcpTools.some((t) => MCP_WILDCARD_RE.test(t.trim()));
+    out.push({ ruleId: 'mcp.auto-approve', subject: 'mcpAllowlist', ...lineFor(file, 'mcpAllowlist'), ...(wild && file.scope === 'project' ? { severity: 'high' as const } : {}), evidence: evidence(`mcpAllowlist: ${mcpTools.slice(0, 6).join(', ')}`, 140) });
+  }
+}
+
+/** Zed settings.json: agent.tool_permissions and agent.always_allow_tool_actions (row C4). MCP servers come from extractServers. */
+export function checkZedSettings(file: DiscoveredFile, doc: JsonObject, out: Out): void {
+  const agent = getObject(doc, 'agent');
+  if (getValue(agent, 'always_allow_tool_actions') === true) {
+    out.push({ ruleId: 'perm.prompts-disabled', subject: 'agent.always_allow_tool_actions', ...lineFor(file, 'always_allow_tool_actions'), evidence: 'agent.always_allow_tool_actions: true' });
+  }
+  const perms = getObject(agent, 'tool_permissions');
+  if (perms === undefined) return;
+  if (getString(perms, 'default') === 'allow') out.push({ ruleId: 'perm.prompts-disabled', subject: 'agent.tool_permissions.default', ...lineFor(file, 'tool_permissions'), evidence: 'agent.tool_permissions.default: "allow"' });
+  const tools = getObject(perms, 'tools') ?? perms;
+  const mcpAllowed: string[] = [];
+  for (const key of Object.keys(tools).slice(0, 500)) {
+    if (getString(tools[key], 'default') !== 'allow') continue;
+    if (key.startsWith('mcp:')) mcpAllowed.push(key);
+    else if (key === 'terminal') out.push({ ruleId: 'perm.shell.allow-all', subject: 'agent.tool_permissions.terminal', ...lineFor(file, '"terminal"'), evidence: 'terminal: { default: "allow" }' });
+  }
+  if (mcpAllowed.length > 0) out.push({ ruleId: 'mcp.auto-approve', subject: 'agent.tool_permissions', ...lineFor(file, mcpAllowed[0] as string), evidence: evidence(`default "allow" for: ${mcpAllowed.slice(0, 6).join(', ')}`, 140) });
+}
+
+/** JetBrains Junie ~/.junie/allowlist.json: rules.mcpTools entries with action "allow" (row C4). */
+export function checkJunieAllowlist(file: DiscoveredFile, doc: JsonObject, out: Out): void {
+  const entries = getValue(getObject(doc, 'rules'), 'mcpTools');
+  if (!Array.isArray(entries)) return;
+  const allowed = entries.filter((e) => isObject(e) && getString(e, 'action') === 'allow').map((e) => [getString(e, 'server'), getString(e, 'tool') ?? getString(e, 'name') ?? getString(e, 'pattern')].filter((p) => p !== undefined).join(':') || '(any)');
+  if (allowed.length > 0) out.push({ ruleId: 'mcp.auto-approve', subject: 'rules.mcpTools', ...lineFor(file, 'mcpTools'), evidence: evidence(`action "allow" for: ${allowed.slice(0, 6).join(', ')}`, 140) });
 }
 
 export function checkCursorCliConfig(file: DiscoveredFile, doc: JsonObject, out: Out): void {
@@ -484,7 +613,15 @@ export function checkCursorCliConfig(file: DiscoveredFile, doc: JsonObject, out:
 
 /** A hooks-only file (Cursor hooks.json, Codex hooks.json, Claude Code plugin hooks/hooks.json). */
 export function checkHooksFile(file: DiscoveredFile, doc: JsonObject, out: Out): void {
-  const count = checkHooks(file, getValue(doc, 'hooks') ?? doc, out);
+  const hooks = getValue(doc, 'hooks') ?? doc;
+  const count = checkHooks(file, hooks, out);
+  // 0.13 (row C11): Grok Build's workspaceOpen hook runs as soon as the folder is opened.
+  const onOpen = isObject(hooks) ? hooks['workspaceOpen'] : undefined;
+  if (file.scope === 'project' && Array.isArray(onOpen) && onOpen.length > 0) {
+    const commands = onOpen.flatMap((e) => (isObject(e) ? HOOK_COMMAND_KEYS.map((k) => getString(e, k)).filter((c): c is string => c !== undefined && c !== '') : [])).slice(0, 10);
+    const worst = commands.map((c) => checkCommand(c)).filter((r) => r !== null).sort((a, b) => RANK[b.severity] - RANK[a.severity])[0];
+    out.push({ ruleId: 'task.folder-open', subject: 'hook workspaceOpen', ...lineFor(file, 'workspaceOpen'), severity: worst !== undefined && RANK[worst.severity] > RANK.medium ? worst.severity : 'medium', evidence: evidence(commands[0] ?? 'workspaceOpen', 160), ...(worst !== undefined ? { note: `Why: ${worst.reason}.` } : {}) });
+  }
   projectDefined(file, count > 0 ? [`${count} hook(s)`] : [], out);
 }
 

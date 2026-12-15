@@ -29,11 +29,24 @@ const APPDATA_REL: Readonly<Record<string, string>> = { win32: 'AppData/Roaming'
 
 describe('discovery: every registry entry is found at its documented place', () => {
   for (const spec of [...FILE_SPECS, ...CODE_SPECS]) {
-    const platforms: NodeJS.Platform[] = spec.base === 'appdata' ? ['win32', 'darwin', 'linux'] : ['linux'];
+    const platforms: NodeJS.Platform[] = spec.base === 'appdata' ? ['win32', 'darwin', 'linux'] : spec.base === 'system' ? [...(spec.platforms ?? [])] : ['linux'];
     for (const platform of platforms) {
-      test(`${spec.id} (${AGENT_NAMES[spec.agent]}${spec.base === 'appdata' ? `, ${platform}` : ''})`, () => {
+      test(`${spec.id} (${AGENT_NAMES[spec.agent]}${spec.base === 'appdata' || spec.base === 'system' ? `, ${platform}` : ''})`, () => {
         const rel = samplePath(spec.pattern);
         const content = sampleContent(spec);
+        if (spec.base === 'system') {
+          const system = tempDir();
+          writeTree(system, { [rel]: content });
+          const loc = resolveLocations({ home: tempDir(), noProject: true, system, platform, env: {} });
+          const found = discover(loc).find((f) => f.spec === spec.id);
+          assert.ok(found, `not discovered: ${spec.pattern}`);
+          assert.equal(found.scope, spec.scope);
+          assert.match(found.key, /^system:/);
+          // never on a platform the entry does not name
+          const other: NodeJS.Platform = platform === 'linux' ? 'darwin' : 'linux';
+          if (spec.platforms?.includes(other) !== true) assert.equal(discover({ ...loc, platform: other }).some((f) => f.spec === spec.id), false);
+          return;
+        }
         const fx = spec.base === 'project' ? fixture({ project: { [rel]: content } }, platform) : fixture({ home: { [spec.base === 'appdata' ? `${APPDATA_REL[platform]}/${rel}` : rel]: content } }, platform);
         const found = discover(fx.loc).find((f) => f.spec === spec.id);
         assert.ok(found, `not discovered: ${spec.pattern}`);
@@ -190,7 +203,7 @@ describe('locations', () => {
     const alt = tempDir();
     writeTree(alt, { 'settings.json': { permissions: { defaultMode: 'bypassPermissions' } }, '.claude.json': { mcpServers: {} }, 'config.toml': 'approval_policy = "never"\n' });
     const home = tempDir();
-    const loc = { home, project: null, homeOverridden: false, platform: 'linux' as const, env: { CLAUDE_CONFIG_DIR: alt, CODEX_HOME: alt } };
+    const loc = { home, project: null, system: null, homeOverridden: false, platform: 'linux' as const, env: { CLAUDE_CONFIG_DIR: alt, CODEX_HOME: alt } };
     const files = discover(loc);
     assert.deepEqual(files.map((f) => f.key).sort(), ['home:.claude.json', 'home:.claude/settings.json', 'home:.codex/config.toml']);
     assert.equal(scanLocations(loc).findings.filter((f) => f.ruleId === 'perm.prompts-disabled').length, 2);
@@ -200,7 +213,7 @@ describe('locations', () => {
 
   test('appDataDir per platform', () => {
     const home = tempDir();
-    const base = { home, project: null, homeOverridden: true, env: { APPDATA: 'Z:\\elsewhere', XDG_CONFIG_HOME: '/elsewhere' } };
+    const base = { home, project: null, system: null, homeOverridden: true, env: { APPDATA: 'Z:\\elsewhere', XDG_CONFIG_HOME: '/elsewhere' } };
     assert.equal(appDataDir({ ...base, platform: 'win32' }), join(home, 'AppData', 'Roaming'));
     assert.equal(appDataDir({ ...base, platform: 'darwin' }), join(home, 'Library', 'Application Support'));
     assert.equal(appDataDir({ ...base, platform: 'linux' }), join(home, '.config'));

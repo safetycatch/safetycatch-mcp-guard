@@ -12,13 +12,13 @@ import { AGENT_NAMES, CODE_SPECS, FILE_SPECS, type FileSpec } from '../src/agent
 import { AI_CLIS } from '../src/rules/aicli.ts';
 import type { AgentId } from '../src/types.ts';
 
-const BASE: Readonly<Record<FileSpec['base'], string>> = { home: '`~/`', appdata: 'app data (*)', project: 'project' };
+const BASE: Readonly<Record<FileSpec['base'], string>> = { home: '`~/`', appdata: 'app data (*)', project: 'project', system: 'machine-wide (**)' };
 const yes = (v: boolean): string => (v ? 'verified' : 'unverified');
 const link = (url: string): string => (/^https:/.test(url) ? `[docs](${url})` : url === 'n/a' ? '' : 'none');
 
 function table(specs: readonly FileSpec[]): string[] {
   const rows = ['| Location | Path | Used for | Status | Source | Note |', '|---|---|---|---|---|---|'];
-  for (const s of specs) rows.push(`| ${BASE[s.base]} | \`${s.pattern}\` | ${s.kind} | ${yes(s.verified)} | ${link(s.source)} | ${s.note ?? ''} |`);
+  for (const s of specs) rows.push(`| ${BASE[s.base]}${s.platforms !== undefined ? ` (${s.platforms.join(', ')})` : ''} | \`${s.pattern}\` | ${s.kind} | ${yes(s.verified)} | ${link(s.source)} | ${s.note ?? ''} |`);
   return rows;
 }
 
@@ -30,7 +30,7 @@ export function renderAgentsDoc(): string {
     '',
     'This page lists every file `safetycatch-agent` looks for and every AI CLI flag it knows, and says for each one whether it was **verified** against the vendor\'s official documentation on **2026-11-26** (with the link that was read) or is **unverified** (taken from older documentation or common practice; treat it as best effort).',
     '',
-    'Paths are relative to a base folder: your home folder (`~/`), the project folder, or the per-user application data folder (*): `%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `$XDG_CONFIG_HOME` or `~/.config` on Linux. `*` matches inside one path segment, `**` any number of folders (bounded depth). `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are honoured when no explicit `--home` is given.',
+    'Paths are relative to a base folder: your home folder (`~/`), the project folder, or the per-user application data folder (*): `%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `$XDG_CONFIG_HOME` or `~/.config` on Linux. `*` matches inside one path segment, `**` any number of folders (bounded depth). `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are honoured when no explicit `--home` is given. Machine-wide files (**) are read from `%ProgramData%` on Windows, `/etc` on Linux and `/Library/Application Support` on macOS (or `SAFETYCATCH_AGENT_SYSTEM`), only on the platforms listed, and not when `--home` or `SAFETYCATCH_AGENT_HOME` is given; they are checked like your own settings.',
     '',
     '## What changed in the vendor documentation (found while verifying)',
     '',

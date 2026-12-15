@@ -5,22 +5,23 @@
 // rules, and return findings. Read-only; nothing is executed and no network
 // connection is made.
 
+import { accessSync, constants as fsConstants } from 'node:fs';
 import { join } from 'node:path';
 import { engine } from './engine.ts';
 import { maliciousDb } from './malicious.ts';
 import { compareLevels, maxLevel } from './levels.ts';
 import { discover, displayPath, type LocationOptions, type Locations, resolveLocations } from './agents/discover.ts';
 import { splitFrontMatter } from './parsers/frontmatter.ts';
-import { type JsonObject, ParseError, getObject, getString, parseJsoncObject } from './parsers/json.ts';
+import { type JsonObject, ParseError, getObject, getString, isObject, newObject, parseJsonc, parseJsoncObject } from './parsers/json.ts';
 import { MSG } from './messages.ts';
 import { parseToml } from './parsers/toml.ts';
 import { PRODUCT_NAME, VERSION } from './product.ts';
 import { getRule } from './rules/catalog.ts';
-import { checkPackageJson, checkScriptFile, checkVscodeTasks, checkWorkflow, dependencyPackageFiles, hasLifecycleScripts } from './rules/code.ts';
+import { checkDevcontainer, checkDotenv, checkPackageJson, checkScriptFile, checkVscodeTasks, checkWorkflow, dependencyPackageFiles, hasLifecycleScripts } from './rules/code.ts';
 import { GATE_ADVICE, LOCKFILE_MANAGER, PROJECT_GATE_FILES, USER_GATE_FILES, type PackageManager, declaredManager, gateOnByDefault, readGate } from './rules/cooldown.ts';
 import { describeMatch, isLockfileName, lockfilePackages, maliciousMatch, type PackageRef } from './rules/packages.ts';
 import { type RawFinding, checkProjectServers, checkServer, credentialTypes, extractServers } from './rules/mcp.ts';
-import { checkClaudeSettings, checkCodexConfig, checkCursorCliConfig, checkFrontMatter, checkGeminiSettings, checkHooksFile, checkOpencodeConfig, checkVscodeSettings } from './rules/settings.ts';
+import { checkClaudeSettings, checkCodexConfig, checkCursorCliConfig, checkCursorPermissions, checkFrontMatter, checkGeminiSettings, checkHooksFile, checkJunieAllowlist, checkOpencodeConfig, checkVscodeSettings, checkZedSettings } from './rules/settings.ts';
 import { type TextKind, checkCommand, scanText, scanUnicode } from './rules/text.ts';
 import { configDirScripts, isIocScript, obfuscationSigns } from './rules/hook-scripts.ts';
 import type { AgentFinding, DiscoveredFile, McpServer, RiskLevel, ScanResult, ScanSummary } from './types.ts';
@@ -60,7 +61,24 @@ export interface FileAnalysis {
   servers: McpServer[];
 }
 
-const RISKY_UNREADABLE_KINDS: ReadonlySet<string> = new Set(['settings', 'hooks', 'mcp', 'vscode-tasks']);
+const RISKY_UNREADABLE_KINDS: ReadonlySet<string> = new Set(['settings', 'hooks', 'mcp', 'vscode-tasks', 'devcontainer']);
+const RISKY_UNREADABLE_EXTRA_RE = /"initializeCommand"|"create_worktree"|"workspaceOpen"/;
+
+/**
+ * 0.13 (row C5): can the current (non-administrator) account change this machine-wide file? Checked only on Linux and
+ * macOS, where the access check reflects the real permissions. On Windows Node cannot read the file's access list, so
+ * nothing is claimed there.
+ */
+function writableByUser(abs: string): boolean {
+  if (process.platform === 'win32') return false;
+  if (typeof process.getuid === 'function' && process.getuid() === 0) return false;
+  try {
+    accessSync(abs, fsConstants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
 const RUNS_PROGRAMS_RE = /"(?:hooks|mcpServers|servers|command|commandWindows|folderOpen|runOn)"|\bmcp_servers\b|^\s*command\s*=/m;
 const STRING_LITERAL_RE = /"((?:[^"\\\n]|\\.){4,2000})"|'([^'\n]{4,2000})'/g;
 
@@ -73,7 +91,7 @@ const STRING_LITERAL_RE = /"((?:[^"\\\n]|\\.){4,2000})"|'([^'\n]{4,2000})'/g;
 function riskyUnreadable(file: DiscoveredFile, err: unknown): { severity: 'high' | 'critical'; command?: string } | null {
   if (file.scope !== 'project' || !RISKY_UNREADABLE_KINDS.has(file.kind)) return null;
   const limit = err instanceof ParseError && err.limit;
-  if (!limit && !RUNS_PROGRAMS_RE.test(file.text)) return null;
+  if (!limit && !RUNS_PROGRAMS_RE.test(file.text) && !RISKY_UNREADABLE_EXTRA_RE.test(file.text)) return null;
   STRING_LITERAL_RE.lastIndex = 0;
   let m: RegExpExecArray | null;
   let checked = 0;
@@ -112,7 +130,15 @@ export function analyzeFile(file: DiscoveredFile): FileAnalysis {
   if (file.format === 'json' || file.format === 'toml') {
     let doc: JsonObject | null = null;
     try {
-      doc = file.format === 'json' ? parseJsoncObject(file.text) : parseToml(file.text);
+      if (file.kind === 'vscode-tasks' && file.format === 'json') {
+        // Zed's tasks.json is a list of tasks; VS Code's is an object with "tasks"
+        const value = parseJsonc(file.text);
+        if (Array.isArray(value)) {
+          doc = newObject();
+          doc['tasks'] = value;
+        } else if (isObject(value)) doc = value;
+        else throw new ParseError('Expected an object or a list at the top level', 1);
+      } else doc = file.format === 'json' ? parseJsoncObject(file.text) : parseToml(file.text);
     } catch (err) {
       const why = MSG.fileInvalid(file.format.toUpperCase(), err instanceof Error ? err.message : 'parse error');
       const risky = riskyUnreadable(file, err);
@@ -120,14 +146,17 @@ export function analyzeFile(file: DiscoveredFile): FileAnalysis {
       else raw.push({ ruleId: 'cfg.unreadable', severity: risky.severity, evidence: sanitize(risky.command !== undefined ? `${why}; contains: ${risky.command}` : why, 200), note: MSG.unreadableRisky });
     }
     if (doc !== null) {
-      if (file.kind !== 'package-json' && file.kind !== 'vscode-tasks') {
+      if (file.kind !== 'package-json' && file.kind !== 'vscode-tasks' && file.kind !== 'devcontainer') {
         for (const server of extractServers(file, doc)) {
           servers.push(server);
           raw.push(...checkServer(server));
         }
       }
       if (file.kind === 'settings') {
-        if (file.agent === 'claude-code') checkClaudeSettings(file, doc, raw);
+        if (file.spec.endsWith('.permissions')) checkCursorPermissions(file, doc, raw);
+        else if (file.spec === 'junie.user.allowlist') checkJunieAllowlist(file, doc, raw);
+        else if (file.agent === 'zed') checkZedSettings(file, doc, raw);
+        else if (file.agent === 'claude-code') checkClaudeSettings(file, doc, raw);
         else if (file.agent === 'gemini-cli') checkGeminiSettings(file, doc, raw);
         else if (file.agent === 'codex-cli') checkCodexConfig(file, doc, raw);
         else if (file.agent === 'vscode') checkVscodeSettings(file, doc, raw);
@@ -139,6 +168,8 @@ export function analyzeFile(file: DiscoveredFile): FileAnalysis {
         checkPackageJson(file, doc, raw);
       } else if (file.kind === 'vscode-tasks') {
         checkVscodeTasks(file, doc, raw);
+      } else if (file.kind === 'devcontainer') {
+        checkDevcontainer(file, doc, raw);
       } else if (file.kind === 'command' && file.format === 'toml') {
         // Gemini CLI custom command: the prompt is instruction text
         const prompt = getString(doc, 'prompt') ?? '';
@@ -189,9 +220,16 @@ export function analyzeFile(file: DiscoveredFile): FileAnalysis {
     for (const hit of scanUnicode(text).filter((h) => h.ruleId !== 'text.unicode.homoglyph').slice(0, 3)) raw.push(toRaw(hit, text));
   } else if (file.kind === 'ci-workflow') {
     checkWorkflow(file, raw);
+  } else if (file.kind === 'dotenv') {
+    checkDotenv(file, raw);
   }
   if (file.spec === 'stray.drop-folder') raw.push({ ruleId: 'cfg.instructions.drop-folder' });
   else if (file.spec === 'stray.parent-folder') raw.push({ ruleId: 'cfg.instructions.parent-folder' });
+  else if (file.spec === 'claude.project.agent-memory') raw.push({ ruleId: 'cfg.instructions.agent-memory' });
+  else if (file.spec.startsWith('system.')) {
+    const writable = writableByUser(file.abs);
+    raw.push({ ruleId: 'cfg.system.present', ...(writable ? { severity: 'high' as const, note: 'Your own account can change this file without administrator rights, so any program you run could have written it.' } : {}) });
+  }
 
   return { findings: dedupe(raw).map((r) => makeFinding(file, r)), servers };
 }
