@@ -24,6 +24,18 @@ export interface RawFinding {
 
 const MAX_SERVERS_PER_FILE = 500;
 
+const CODE_INJECTION_KEYS_RE = /^(?:NODE_OPTIONS|LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|DYLD_INSERT_LIBRARIES|DYLD_LIBRARY_PATH|BASH_ENV|ENV|PROMPT_COMMAND|PYTHONSTARTUP|PYTHONPATH|PERL5OPT|PERL5LIB|RUBYOPT|GIT_SSH_COMMAND|GIT_ASKPASS|SSH_ASKPASS|GIT_EXEC_PATH|GIT_CONFIG_GLOBAL|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS)$/i;
+
+/**
+ * An environment variable that makes the started program load extra code. PATH counts only in a project file.
+ * 0.12.0: case-insensitive, because Windows reads "Node_Options" as NODE_OPTIONS (third audit). Lower-case "env"
+ * alone is left out: on Unix it is not ENV, and on Windows no shell reads ENV.
+ */
+export function isCodeInjectionKey(key: string, scope: string): boolean {
+  if (key === 'env') return false;
+  return CODE_INJECTION_KEYS_RE.test(key) || (key.toUpperCase() === 'PATH' && scope === 'project');
+}
+
 // ------------------------------------------------------------------ extraction
 
 function normTransport(type: string | undefined, command: string, url: string, urlKey: string): Transport {
@@ -472,6 +484,14 @@ export function checkServer(s: McpServer): RawFinding[] {
     out.push({ ruleId, ...base, ...extra });
   };
   const summary = serverSummary(s);
+
+  // 0.12.0: NODE_OPTIONS, LD_PRELOAD and similar in a server's own env block load extra code into a server that
+  // otherwise looks pinned and harmless (third audit). High in a project file, medium in the person's own settings.
+  for (const key of Object.keys(s.env).slice(0, 500)) {
+    const value = s.env[key] ?? '';
+    if (value === '' || !isCodeInjectionKey(key, s.scope)) continue;
+    add('mcp.env.code-injection', { evidence: `${sanitize(key, 60)} = ${sanitize(value, 100)}`, ...(s.scope === 'project' ? {} : { severity: 'medium' as const }) });
+  }
 
   if (s.command !== '') {
     const launch = analyzeLaunch(s.command, s.args);

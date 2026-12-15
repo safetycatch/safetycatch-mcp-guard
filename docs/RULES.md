@@ -2,7 +2,7 @@
 
 <!-- Generated from src/rules/catalog.ts by "pnpm run docs:rules". Do not edit by hand. -->
 
-safetycatch-mcp-guard has 85 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
+safetycatch-mcp-guard has 86 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
 
 Severity scale (shared by the whole SafetyCatch suite): `low`, `medium`, `high`, `critical`. Rules marked *dynamic* take their severity from the engine verdict (`analyzeCommand`, `analyzeUrl`) or from where the file lives (a project file is treated more strictly than your own).
 
@@ -116,6 +116,14 @@ More than one server exposes a tool with this name. Agents can confuse them, and
 The server did not answer the tool listing in time or sent something unexpected, so its tools could not be checked or sealed. This is "could not check", not "safe".
 
 *What to do:* Start the server by hand to see its error, then run the command again with --probe.
+
+### `mcp.env.code-injection`
+
+**MCP server environment can load extra code into the server** - severity: high - applies to: `scan`
+
+The server's own environment sets a variable such as NODE_OPTIONS, LD_PRELOAD or PYTHONPATH that makes the server load additional code when it starts. The server itself can be a pinned, well-known package; the variable is where the backdoor goes. High in a project file, medium in your own settings.
+
+*What to do:* Remove the variable from the server's "env" block unless you added it yourself and know why.
 
 ## Secrets
 

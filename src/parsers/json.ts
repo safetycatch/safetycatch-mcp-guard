@@ -15,10 +15,13 @@ export interface JsonObject {
 
 export class ParseError extends Error {
   readonly line: number;
-  constructor(message: string, line: number) {
+  /** True when a safety limit (nesting depth, number of values) stopped the parser, not a syntax error. */
+  readonly limit: boolean;
+  constructor(message: string, line: number, limit = false) {
     super(`${message} (line ${line})`);
     this.name = 'ParseError';
     this.line = line;
+    this.limit = limit;
   }
 }
 
@@ -55,6 +58,9 @@ export function parseJsonc(text: string, limits: ParseLimits = {}): JsonValue {
   };
   const fail = (message: string): never => {
     throw new ParseError(message, lineNo());
+  };
+  const failLimit = (message: string): never => {
+    throw new ParseError(message, lineNo(), true);
   };
 
   const skip = (): void => {
@@ -138,9 +144,9 @@ export function parseJsonc(text: string, limits: ParseLimits = {}): JsonValue {
   const numberRe = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
 
   const parseValue = (depth: number): JsonValue => {
-    if (depth > maxDepth) fail('Nested too deeply');
+    if (depth > maxDepth) failLimit('Nested too deeply');
     nodes += 1;
-    if (nodes > maxNodes) fail('Too many values');
+    if (nodes > maxNodes) failLimit('Too many values');
     skip();
     if (i >= n) fail('Unexpected end of input');
     const c = text[i];

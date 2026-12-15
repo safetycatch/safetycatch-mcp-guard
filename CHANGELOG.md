@@ -4,6 +4,20 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-15
+
+Fixes from the third audit (a multi-agent review of the code against attacks seen in 2026).
+
+### Added
+
+- **`mcp.env.code-injection`**: a server's own `env` block sets `NODE_OPTIONS`, `LD_PRELOAD`, `PYTHONPATH` or a similar variable that makes the server load extra code when it starts. The server itself can be a pinned, well-known package, so the start command alone looked harmless. High in a project file, medium in the person's own settings. Before this, only secrets in a server's env were checked.
+
+### Changed
+
+- **Environment variable names are compared in any letter case.** Windows reads `Node_Options` as `NODE_OPTIONS`, so `settings.env.code-injection` and the new MCP rule no longer miss mixed-case names. `PATH` is still only reported in a project file. A lower-case `env` key alone is not reported, because no shell reads it.
+- **A project file that can start programs and could not be read is no longer just "could not check".** A project's agent settings, hooks file, `.mcp.json` or `.vscode/tasks.json` with one unused key nested deeper than the parser allows (64 levels) could not be read, so a dangerous hook in the same file was reported only as a low `cfg.unreadable`, while the agent still loaded the file. Such a file is now `cfg.unreadable` at high when a size limit stopped the parser or when the text names hooks, servers or commands, and critical when a string in it is a dangerous command (found by checking every string in the file without parsing it). The ConfigChange hook therefore blocks the reload and does not record the file as the new baseline. The person's own files and broken files that cannot start anything stay low.
+- 12 new tests (935); 86 rules. Built and tested with detection engine 0.1.33.
+
 ## [0.11.0] - 2026-12-15
 
 First part of the second audit against 2026 attacks: commands that agents run by themselves and that the scanner stored but never read, and two exact marks of the npm worms.

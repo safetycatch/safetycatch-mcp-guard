@@ -11,7 +11,7 @@ import { maliciousDb } from './malicious.ts';
 import { compareLevels, maxLevel } from './levels.ts';
 import { discover, displayPath, type LocationOptions, type Locations, resolveLocations } from './agents/discover.ts';
 import { splitFrontMatter } from './parsers/frontmatter.ts';
-import { type JsonObject, getObject, getString, parseJsoncObject } from './parsers/json.ts';
+import { type JsonObject, ParseError, getObject, getString, parseJsoncObject } from './parsers/json.ts';
 import { MSG } from './messages.ts';
 import { parseToml } from './parsers/toml.ts';
 import { PRODUCT_NAME, VERSION } from './product.ts';
@@ -60,6 +60,40 @@ export interface FileAnalysis {
   servers: McpServer[];
 }
 
+const RISKY_UNREADABLE_KINDS: ReadonlySet<string> = new Set(['settings', 'hooks', 'mcp', 'vscode-tasks']);
+const RUNS_PROGRAMS_RE = /"(?:hooks|mcpServers|servers|command|commandWindows|folderOpen|runOn)"|\bmcp_servers\b|^\s*command\s*=/m;
+const STRING_LITERAL_RE = /"((?:[^"\\\n]|\\.){4,2000})"|'([^'\n]{4,2000})'/g;
+
+/**
+ * 0.12.0: a project file that can start programs and could not be read is more than "could not check". One unused,
+ * very deeply nested key made a file with a dangerous hook unreadable, and the hook was then reported only as a low
+ * "could not check" (third audit). Such a file is high when a size limit stopped the parser or when its text names
+ * hooks, servers or commands; critical when a string in it is a dangerous command (found without parsing).
+ */
+function riskyUnreadable(file: DiscoveredFile, err: unknown): { severity: 'high' | 'critical'; command?: string } | null {
+  if (file.scope !== 'project' || !RISKY_UNREADABLE_KINDS.has(file.kind)) return null;
+  const limit = err instanceof ParseError && err.limit;
+  if (!limit && !RUNS_PROGRAMS_RE.test(file.text)) return null;
+  STRING_LITERAL_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  let checked = 0;
+  while ((m = STRING_LITERAL_RE.exec(file.text)) !== null && checked < 500) {
+    let s = m[2] ?? m[1] ?? '';
+    if (m[1] !== undefined) {
+      try {
+        s = JSON.parse(`"${m[1]}"`) as string;
+      } catch {
+        // keep the raw text
+      }
+    }
+    if (!/\s/.test(s)) continue;
+    checked++;
+    const hit = checkCommand(s);
+    if (hit !== null && (hit.severity === 'high' || hit.severity === 'critical')) return { severity: 'critical', command: hit.reason };
+  }
+  return { severity: 'high' };
+}
+
 /** Run every per-file check on one discovered file. */
 export function analyzeFile(file: DiscoveredFile): FileAnalysis {
   const raw: RawFinding[] = [];
@@ -80,7 +114,10 @@ export function analyzeFile(file: DiscoveredFile): FileAnalysis {
     try {
       doc = file.format === 'json' ? parseJsoncObject(file.text) : parseToml(file.text);
     } catch (err) {
-      unreadable(MSG.fileInvalid(file.format.toUpperCase(), err instanceof Error ? err.message : 'parse error'));
+      const why = MSG.fileInvalid(file.format.toUpperCase(), err instanceof Error ? err.message : 'parse error');
+      const risky = riskyUnreadable(file, err);
+      if (risky === null) unreadable(why);
+      else raw.push({ ruleId: 'cfg.unreadable', severity: risky.severity, evidence: sanitize(risky.command !== undefined ? `${why}; contains: ${risky.command}` : why, 200), note: MSG.unreadableRisky });
     }
     if (doc !== null) {
       if (file.kind !== 'package-json' && file.kind !== 'vscode-tasks') {

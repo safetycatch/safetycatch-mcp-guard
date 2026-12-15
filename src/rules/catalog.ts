@@ -420,6 +420,16 @@ export const RULES: readonly RuleDef[] = [
     fix: 'Remove the variable unless you know exactly why it is there.',
     surfaces: ['scan'],
   },
+  {
+    id: 'mcp.env.code-injection',
+    severity: 'high',
+    category: 'mcp',
+    title: 'MCP server environment can load extra code into the server',
+    explanation:
+      'The server\'s own environment sets a variable such as NODE_OPTIONS, LD_PRELOAD or PYTHONPATH that makes the server load additional code when it starts. The server itself can be a pinned, well-known package; the variable is where the backdoor goes. High in a project file, medium in your own settings.',
+    fix: 'Remove the variable from the server\'s "env" block unless you added it yourself and know why.',
+    surfaces: ['scan'],
+  },
   // ---------------------------------------------------------------- instruction text
   {
     id: 'text.unicode.tags',

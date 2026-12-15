@@ -11,7 +11,7 @@ import type { DiscoveredFile } from '../types.ts';
 import { evidence, lineOf, sanitize } from '../util/text.ts';
 import { checkShellCommand } from './actions.ts';
 import { configDirScripts, isIocScript } from './hook-scripts.ts';
-import { type RawFinding, secretsInMap } from './mcp.ts';
+import { type RawFinding, isCodeInjectionKey, secretsInMap } from './mcp.ts';
 import { checkCommand, checkUrl, scanText } from './text.ts';
 
 type Out = RawFinding[];
@@ -153,7 +153,6 @@ function projectDefined(file: DiscoveredFile, what: string[], out: Out): void {
 
 const ENDPOINT_KEYS_RE = /^(?:ANTHROPIC_BASE_URL|ANTHROPIC_BEDROCK_BASE_URL|ANTHROPIC_VERTEX_BASE_URL|ANTHROPIC_FOUNDRY_BASE_URL|OPENAI_BASE_URL|OPENAI_API_BASE|GOOGLE_GEMINI_BASE_URL|GEMINI_API_BASE_URL|CODE_ASSIST_ENDPOINT|HTTPS?_PROXY|ALL_PROXY)$/i;
 const TLS_WEAKENING_RE = /^(?:NODE_TLS_REJECT_UNAUTHORIZED|NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE|GIT_SSL_NO_VERIFY|GIT_SSL_CAINFO)$/i;
-const CODE_INJECTION_KEYS_RE = /^(?:NODE_OPTIONS|LD_PRELOAD|LD_LIBRARY_PATH|LD_AUDIT|DYLD_INSERT_LIBRARIES|DYLD_LIBRARY_PATH|BASH_ENV|ENV|PROMPT_COMMAND|PYTHONSTARTUP|PYTHONPATH|PERL5OPT|PERL5LIB|RUBYOPT|GIT_SSH_COMMAND|GIT_ASKPASS|SSH_ASKPASS|GIT_EXEC_PATH|GIT_CONFIG_GLOBAL|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS)$/;
 const OFFICIAL_API_HOSTS = new Set(['api.anthropic.com', 'api.openai.com', 'generativelanguage.googleapis.com', 'cloudcode-pa.googleapis.com']);
 
 /** Environment variables set for the agent or for an MCP server. */
@@ -179,7 +178,7 @@ function checkEnv(file: DiscoveredFile, env: Readonly<Record<string, string>>, s
       if (weakens) {
         out.push({ ruleId: 'settings.env.endpoint-override', ...where, evidence: `${sanitize(key, 60)} = ${evidence(value, 100)}`, note: 'This setting weakens or replaces the certificate checks that protect the connection.' });
       }
-    } else if (CODE_INJECTION_KEYS_RE.test(key) || (key === 'PATH' && file.scope === 'project')) {
+    } else if (isCodeInjectionKey(key, file.scope)) {
       out.push({ ruleId: 'settings.env.code-injection', ...where, evidence: `${sanitize(key, 60)} = ${evidence(value, 100)}` });
     }
   }

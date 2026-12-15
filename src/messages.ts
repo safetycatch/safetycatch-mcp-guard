@@ -102,6 +102,8 @@ Environment
   fileNotText: 'file is not text',
   fileUnreadable: 'file could not be read',
   fileInvalid: (format: string, why: string): string => `not valid ${format}: ${why}`,
+  unreadableRisky:
+    'This project file can start programs (hooks, MCP servers or tasks) and could not be read. A very deeply nested unused key, or a broken part, is a known way to hide a dangerous entry from checkers while the agent still loads the file. Do not open the project with an agent until someone has looked at this file.',
 
   // ---------------------------------------------------------------- scan report
   scanTitle: 'SafetyCatch agent scan',

@@ -31,9 +31,12 @@ export function parseToml(text: string, limits: ParseLimits = {}): JsonObject {
   function fail(message: string): never {
     throw new ParseError(message, lineNo());
   }
+  function failLimit(message: string): never {
+    throw new ParseError(message, lineNo(), true);
+  }
   function count(): void {
     nodes += 1;
-    if (nodes > maxNodes) fail('Too many values');
+    if (nodes > maxNodes) failLimit('Too many values');
   }
   function skipSpaces(): void {
     while (i < n && (text[i] === ' ' || text[i] === '\t')) i += 1;
@@ -223,7 +226,7 @@ export function parseToml(text: string, limits: ParseLimits = {}): JsonObject {
   }
 
   function parseValue(depth: number): JsonValue {
-    if (depth > maxDepth) fail('Nested too deeply');
+    if (depth > maxDepth) failLimit('Nested too deeply');
     count();
     const c = text[i];
     if (c === '"' || c === "'") return parseString();
