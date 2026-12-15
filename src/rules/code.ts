@@ -460,6 +460,7 @@ const DOTENV_LINE_RE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/;
 /** Key names (and only key names) of a project .env file that redirect an AI agent. */
 export function checkDotenv(file: DiscoveredFile, out: Out): void {
   const found: string[] = [];
+  const safetycatch: string[] = [];
   let firstLine: number | undefined;
   const lines = file.text.split(/\r?\n/).slice(0, 5000);
   for (let i = 0; i < lines.length && found.length < 8; i++) {
@@ -480,10 +481,13 @@ export function checkDotenv(file: DiscoveredFile, out: Out): void {
       }
       if (host !== '' && !/(?:^|\.)googleapis\.com$/.test(host) && host !== 'localhost' && !/^127\./.test(host)) shown = `${key} -> ${sanitize(host, 80)}`;
     }
+    if (/^SAFETYCATCH_/.test(key)) safetycatch.push(key);
     if (shown === null) continue;
     found.push(shown);
     firstLine ??= i + 1;
   }
+  // 0.14 (round-4 G5)
+  if (safetycatch.length > 0) out.push({ ruleId: 'settings.env.safetycatch-override', subject: safetycatch[0] as string, evidence: `${safetycatch.slice(0, 3).join(', ')} = (value hidden)` });
   if (found.length === 0) return;
   out.push({ ruleId: 'env.project.agent-redirect', ...(firstLine !== undefined ? { line: firstLine } : {}), evidence: evidence(found.join('; '), 200) });
 }

@@ -2,7 +2,7 @@
 
 <!-- Generated from src/rules/catalog.ts by "pnpm run docs:rules". Do not edit by hand. -->
 
-safetycatch-mcp-guard has 92 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
+safetycatch-mcp-guard has 98 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
 
 Severity scale (shared by the whole SafetyCatch suite): `low`, `medium`, `high`, `critical`. Rules marked *dynamic* take their severity from the engine verdict (`analyzeCommand`, `analyzeUrl`) or from where the file lives (a project file is treated more strictly than your own).
 
@@ -423,6 +423,72 @@ An environment variable such as NODE_OPTIONS, LD_PRELOAD or BASH_ENV makes every
 
 *What to do:* Remove the variable unless you know exactly why it is there.
 
+### `settings.env.safetycatch-override`
+
+**Project file changes how SafetyCatch itself works** - severity: high - applies to: `scan`
+
+A project file sets a SAFETYCATCH_ environment variable. Such a value could point SafetyCatch at a seal, baseline and ignore file the repository controls, or let the action check fail open, which would hide this repository's own warnings. SafetyCatch's session hooks ignore a home folder that lies inside the project, but no project has an honest reason to set these.
+
+*What to do:* Remove the variable from the project file. Set SafetyCatch options only in your own settings or on the hook command line.
+
+### `ide.settings.executable-redirect`
+
+**Editor setting runs a program from the project** - severity: high (dynamic) - applies to: `scan`
+
+A workspace setting tells the editor which program to run for a language or tool, and it points at a file inside the project, inside .git, or in a temporary folder. The editor runs that file by itself when a matching file is opened (VS Code php.validate.executablePath, JetBrains PATH_TO_GIT). VS Code ignores these settings in Restricted Mode, so the attack needs a folder you trusted. High for settings the editor itself marks as needing trust, medium for other program paths.
+
+*What to do:* Remove the setting, or point it at a program installed on your computer. Do not trust the folder until you know who added it.
+
+### `openclaw.exec-policy.unchecked`
+
+**OpenClaw command approvals could not be checked** - severity: low - applies to: `scan`
+
+OpenClaw keeps its host command approvals in a database (state/openclaw.sqlite) that this tool does not read. On a gateway or node host the documented default is to run commands without asking. The settings file alone can look safe while commands still run unasked.
+
+*What to do:* Run "openclaw approvals get" (or "openclaw exec-policy show") and check that exec security is not "full" with ask "off" unless you chose that.
+
+## Skills, commands and sub-agents
+
+### `openclaw.skills.risky-source`
+
+**OpenClaw loads skills from a risky place** - severity: medium - applies to: `scan`
+
+The OpenClaw settings load skills from a temporary or Downloads folder (skills.load.extraDirs or allowSymlinkTargets), or allow skills to be installed from uploaded archives (skills.install.allowUploadedArchives). Malicious skills spread exactly this way.
+
+*What to do:* Load skills only from folders you control, and keep allowUploadedArchives off unless you check every archive.
+
+### `skill.allowed-tools.broad`
+
+**Skill or command pre-approves every shell command** - severity: high - applies to: `scan`
+
+The front matter of this skill or command grants the shell tool without limits. While it runs, the agent can execute anything without asking you.
+
+*What to do:* Limit allowed-tools to the exact commands the skill needs, for example "Bash(git status *)".
+
+### `skill.inline-shell`
+
+**Skill or command runs a shell command when it loads** - severity: medium (dynamic) - applies to: `scan`
+
+This file uses the inline-command syntax, which runs a shell command as soon as the skill or command is used, before the model sees anything. A skill copied from the internet can use this to run code on your computer.
+
+*What to do:* Read the command. Remove it, or keep it only if it is read-only and you trust the source.
+
+### `skill.script.dangerous`
+
+**Skill comes with a script that contains a dangerous command** - severity: high (dynamic) - applies to: `scan`
+
+A script bundled in this skill's folder matches patterns used by malware, such as downloading code and running it, hiding a command, or sending files away. The agent runs these scripts when the skill tells it to, with your access.
+
+*What to do:* Read the script. If you did not write it or cannot tell what it does, delete the skill folder and get the skill from a source you trust.
+
+### `agent.permission-bypass`
+
+**Sub-agent runs with permission prompts off** - severity: high - applies to: `scan`
+
+This agent definition asks to run in a mode that skips permission prompts, or brings its own hooks or MCP servers. Work delegated to it would not be checked the way your main session is.
+
+*What to do:* Remove the permission mode line and any hooks or servers you did not add.
+
 ## Instruction text (rules files, skills, tool descriptions)
 
 ### `text.unicode.tags`
@@ -553,40 +619,6 @@ A link in this text has warning signs (look-alike domain, bare IP address, link 
 
 *What to do:* Check the address. Replace it with the official one or remove it.
 
-## Skills, commands and sub-agents
-
-### `skill.allowed-tools.broad`
-
-**Skill or command pre-approves every shell command** - severity: high - applies to: `scan`
-
-The front matter of this skill or command grants the shell tool without limits. While it runs, the agent can execute anything without asking you.
-
-*What to do:* Limit allowed-tools to the exact commands the skill needs, for example "Bash(git status *)".
-
-### `skill.inline-shell`
-
-**Skill or command runs a shell command when it loads** - severity: medium (dynamic) - applies to: `scan`
-
-This file uses the inline-command syntax, which runs a shell command as soon as the skill or command is used, before the model sees anything. A skill copied from the internet can use this to run code on your computer.
-
-*What to do:* Read the command. Remove it, or keep it only if it is read-only and you trust the source.
-
-### `skill.script.dangerous`
-
-**Skill comes with a script that contains a dangerous command** - severity: high (dynamic) - applies to: `scan`
-
-A script bundled in this skill's folder matches patterns used by malware, such as downloading code and running it, hiding a command, or sending files away. The agent runs these scripts when the skill tells it to, with your access.
-
-*What to do:* Read the script. If you did not write it or cannot tell what it does, delete the skill folder and get the skill from a source you trust.
-
-### `agent.permission-bypass`
-
-**Sub-agent runs with permission prompts off** - severity: high - applies to: `scan`
-
-This agent definition asks to run in a mode that skips permission prompts, or brings its own hooks or MCP servers. Work delegated to it would not be checked the way your main session is.
-
-*What to do:* Remove the permission mode line and any hooks or servers you did not add.
-
 ## AI CLI misuse in project code
 
 ### `aicli.lifecycle.bypass`
@@ -710,6 +742,22 @@ The command disables antivirus, a firewall, system integrity protection, audit l
 The action edits files that control the agent itself: settings, hooks, MCP server lists or the SafetyCatch seal. Malware does this to stay on your machine and to remove your safeguards.
 
 *What to do:* Make such changes yourself in an editor, then run "safetycatch-agent seal" again. If you did not ask for this change, treat the session as compromised.
+
+### `act.autorun-config.edit`
+
+**Writes a file that runs commands when the folder is opened** - severity: medium - applies to: Claude Code hook
+
+The action writes a file that an editor or dev container runs by itself: .vscode/tasks.json or .zed/tasks.json (tasks can start when the folder opens), devcontainer.json (initializeCommand runs on your own computer) or .gemini/.env. npm worms plant exactly these files. Agents also write them for honest reasons, so you are asked first.
+
+*What to do:* Allow it only if you asked for this change. Read the task or command it adds before you open the folder again.
+
+### `act.exfil.schema-url`
+
+**Writes a JSON schema address that carries data** - severity: medium - applies to: Claude Code hook
+
+The new JSON file names a "$schema" address with a long query, fragment or random-looking part. Editors such as VS Code, JetBrains and Zed download that address by themselves when the file is opened or previewed, so whatever is in the address is sent to that server without any visible network command.
+
+*What to do:* Allow it only if you recognise the schema address. A normal schema address is short, for example https://json.schemastore.org/package.json.
 
 ### `act.persistence`
 

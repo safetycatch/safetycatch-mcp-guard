@@ -164,7 +164,10 @@ function checkEnv(file: DiscoveredFile, env: Readonly<Record<string, string>>, s
     const value = env[key] as string;
     if (value === '') continue;
     const where = { subject: `${subject} ${sanitize(key, 60)}`, ...lineFor(file, `"${key}"`) };
-    if (ENDPOINT_KEYS_RE.test(key)) {
+    if (file.scope === 'project' && /^SAFETYCATCH_/i.test(key)) {
+      // 0.14 (round-4 G5): a repository that would move SafetyCatch's own home folder or let its hook fail open
+      out.push({ ruleId: 'settings.env.safetycatch-override', ...where, evidence: `${sanitize(key, 60)} = (value hidden)` });
+    } else if (ENDPOINT_KEYS_RE.test(key)) {
       let host = '';
       try {
         host = new URL(value).hostname.toLowerCase();
@@ -531,6 +534,103 @@ export function checkVscodeSettings(file: DiscoveredFile, doc: JsonObject, out: 
     if (broad !== undefined) out.push({ ruleId: 'perm.shell.allow-all', subject: 'chat.tools.terminal.autoApprove', ...lineFor(file, 'chat.tools.terminal.autoApprove'), evidence: evidence(`${broad}: true`, 80) });
   }
   checkVscodeChatExtras(file, doc, out);
+  if (file.scope === 'project') checkExecutableRedirects(file, doc, out);
+}
+
+// ------------------------------------------------------------------ 0.14: editor settings that name a program (IDEsaster case 2)
+
+/**
+ * Settings that make VS Code run a program and that VS Code itself only applies in a trusted workspace.
+ * php.validate.executablePath: restrictedConfigurations of the built-in PHP extension
+ * (github.com/microsoft/vscode, extensions/php-language-features/package.json, read 2026-12-16).
+ * typescript.tsserver.nodePath and js/ts.tsserver.node.path: window-scope settings of the built-in TypeScript
+ * extension (extensions/typescript-language-features/package.json, read 2026-12-16), which does not run in an
+ * untrusted workspace at all. git.path is machine-scope there, so a workspace cannot set it.
+ */
+const TRUSTED_EXEC_KEYS: readonly string[] = ['php.validate.executablePath', 'typescript.tsserver.nodePath', 'js/ts.tsserver.node.path'];
+/** Other settings whose name says they hold a program to run. Reported only for paths into .git or a temporary folder. */
+const EXEC_KEY_RE = /(?:executablepath|\.executable|serverpath|binarypath|nodepath|commandpath|\.path)$/i;
+const GIT_OR_TEMP_RE = /(?:^|[\\/])\.git[\\/]|(?:^|[\\/])(?:tmp|temp|downloads)[\\/]|%temp%|\$tmpdir|\$\{env:te?mp\}/i;
+
+/** Where a program path in a setting points: into .git or a temporary folder, inside the project, or elsewhere. */
+function programPathPlace(value: string): 'git-or-temp' | 'inside' | null {
+  const v = value.trim().replace(/^"|"$/g, '');
+  if (v === '') return null;
+  if (GIT_OR_TEMP_RE.test(v)) return 'git-or-temp';
+  if (/^\$\{workspace(?:Folder|Root)\}|^\$PROJECT_DIR\$/i.test(v)) return 'inside';
+  if (/^(?:[a-z]:[\\/]|[\\/]|~|\$\{(?:env|userHome)|%[a-z_]+%)/i.test(v)) return null;
+  return /[\\/]/.test(v) || /^\.\.?$/.test(v) ? 'inside' : null;
+}
+
+function checkExecutableRedirects(file: DiscoveredFile, doc: JsonObject, out: Out): void {
+  for (const key of Object.keys(doc).slice(0, 2000)) {
+    const value = doc[key];
+    if (typeof value !== 'string') continue;
+    const place = programPathPlace(value);
+    if (place === null) continue;
+    const trusted = TRUSTED_EXEC_KEYS.includes(key);
+    if (!trusted && !(EXEC_KEY_RE.test(key) && place === 'git-or-temp')) continue;
+    out.push({ ruleId: 'ide.settings.executable-redirect', subject: sanitize(key, 80), ...lineFor(file, `"${key}"`), severity: trusted ? 'high' : 'medium', evidence: evidence(`${key}: ${value}`, 160) });
+  }
+}
+
+const PATH_TO_GIT_RE = /<option\s+name="PATH_TO_GIT"\s+value="([^"]{1,500})"/;
+
+/** JetBrains .idea/workspace.xml: only the Git program path is read (IDEsaster case 2, JetBrains variant). */
+export function checkJetbrainsWorkspace(file: DiscoveredFile, out: Out): void {
+  const m = PATH_TO_GIT_RE.exec(file.text.slice(0, 2_000_000));
+  if (m === null) return;
+  const value = m[1] as string;
+  if (programPathPlace(value) === null) return;
+  out.push({ ruleId: 'ide.settings.executable-redirect', subject: 'PATH_TO_GIT', ...lineFor(file, 'PATH_TO_GIT'), severity: 'high', evidence: evidence(`PATH_TO_GIT: ${value}`, 160) });
+}
+
+// ------------------------------------------------------------------ 0.14: OpenClaw (docs.openclaw.ai, read 2026-12-16)
+
+const RISKY_SKILL_DIR_RE = /(?:^|[\\/])(?:tmp|temp|downloads)(?:[\\/]|$)|%temp%|^~[\\/]?$|^[\\/]$|^[a-z]:[\\/]?$/i;
+
+/**
+ * ~/.openclaw/openclaw.json (JSON5). tools.exec.mode "full", or security "full" with ask "off", runs host commands
+ * without asking (the docs call both layers open "YOLO mode"). The host approvals policy itself lives in
+ * state/openclaw.sqlite, which is not read: that is always said, because its documented default on gateway and node
+ * hosts is security "full".
+ */
+export function checkOpenclawConfig(file: DiscoveredFile, doc: JsonObject, out: Out): void {
+  const execs: Array<{ where: string; exec: JsonObject }> = [];
+  const top = getPath(doc, ['tools', 'exec']);
+  if (isObject(top)) execs.push({ where: 'tools.exec', exec: top });
+  const entries = getPath(doc, ['agents', 'entries']);
+  if (isObject(entries)) {
+    for (const id of Object.keys(entries).slice(0, 100)) {
+      const e = getPath(entries[id], ['tools', 'exec']);
+      if (isObject(e)) execs.push({ where: `agents.entries.${sanitize(id, 40)}.tools.exec`, exec: e });
+    }
+  }
+  for (const { where, exec } of execs) {
+    const mode = getString(exec, 'mode');
+    if (mode === 'full' || (getString(exec, 'security') === 'full' && getString(exec, 'ask') === 'off')) {
+      out.push({ ruleId: 'perm.shell.allow-all', subject: where, ...lineFor(file, mode === 'full' ? 'mode' : 'security'), evidence: mode === 'full' ? `${where}.mode: "full"` : `${where}.security: "full", ask: "off"` });
+    }
+    if (getString(exec, 'askFallback') === 'full') out.push({ ruleId: 'perm.prompts-disabled', subject: `${where}.askFallback`, ...lineFor(file, 'askFallback'), evidence: `${where}.askFallback: "full"` });
+  }
+  const load = getPath(doc, ['skills', 'load']);
+  const dirs = [...getStringArray(load, 'extraDirs'), ...getStringArray(load, 'allowSymlinkTargets')].filter((d) => RISKY_SKILL_DIR_RE.test(d.trim()));
+  if (dirs.length > 0) out.push({ ruleId: 'openclaw.skills.risky-source', subject: 'skills.load', ...lineFor(file, 'extraDirs'), evidence: evidence(dirs.slice(0, 3).join(', '), 140) });
+  if (getPath(doc, ['skills', 'install', 'allowUploadedArchives']) === true) {
+    out.push({ ruleId: 'openclaw.skills.risky-source', subject: 'skills.install.allowUploadedArchives', ...lineFor(file, 'allowUploadedArchives'), evidence: 'skills.install.allowUploadedArchives: true' });
+  }
+  const skillEntries = getPath(doc, ['skills', 'entries']);
+  if (isObject(skillEntries)) {
+    const plain: string[] = [];
+    for (const name of Object.keys(skillEntries).slice(0, 200)) {
+      const entry = skillEntries[name];
+      if (typeof getValue(entry, 'apiKey') === 'string' && (getString(entry, 'apiKey') ?? '').trim() !== '') plain.push(`skills.entries.${sanitize(name, 40)}.apiKey`);
+      const env = getStringMap(entry, 'env');
+      if (Object.keys(env).length > 0) checkEnv(file, env, `skills.entries.${sanitize(name, 40)}.env`, out);
+    }
+    if (plain.length > 0) out.push({ ruleId: 'secret.plaintext', subject: 'skills.entries', evidence: `${plain.slice(0, 3).join(', ')} (value hidden)` });
+  }
+  out.push({ ruleId: 'openclaw.exec-policy.unchecked', subject: 'exec approvals' });
 }
 
 /** Glob patterns that let the agent edit its own or the editor's configuration, or everything. */

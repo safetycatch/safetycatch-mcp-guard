@@ -4,6 +4,27 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-16
+
+Fixes from the fourth audit (hook gaps G1 to G6) and three research items (editor settings that start a program, OpenClaw, `$schema` addresses). Run `safetycatch-agent install` again after upgrading so that the hook matcher includes `Grep`.
+
+### Added
+
+- **`ide.settings.executable-redirect`** (high, dynamic): a project `.vscode/settings.json` that points `php.validate.executablePath`, `typescript.tsserver.nodePath` or `js/ts.tsserver.node.path` at a file inside the project or in `.git` or a temporary folder, so the editor starts that file by itself (the "IDEsaster" class). These three keys were checked against VS Code's own extension manifests; `git.path` is machine-scoped there and is not reported. Other `*.executablePath`-style keys are medium and only when they point into `.git` or a temporary folder. JetBrains `.idea/workspace.xml` with `PATH_TO_GIT` inside the project is reported too. Zed keys are not checked yet (not verified).
+- **`settings.env.safetycatch-override`** (high): a repository's settings `env` block or `.env` file sets a `SAFETYCATCH_*` variable, which could switch this tool off or point it elsewhere. Values are hidden. The session hooks also ignore `SAFETYCATCH_AGENT_HOME` and `SAFETYCATCH_AGENT_SYSTEM` when they are relative or point inside the project.
+- **OpenClaw** (verified against docs.openclaw.ai on 2026-12-16): `~/.openclaw/openclaw.json` (JSON5), skills in `~/.openclaw/skills/` and `~/.openclaw/workspace/skills/`, and the workspace `AGENTS.md`. `tools.exec` with `mode: "full"` (or `security: "full"` with `ask: "off"`) is `perm.shell.allow-all`; `askFallback: "full"` is `perm.prompts-disabled`; skill folders loaded from temporary or download folders, or uploaded archives, are `openclaw.skills.risky-source` (medium); plain-text skill API keys are `secret.plaintext`. The exec-approvals policy lives in a SQLite file this tool does not read, so `openclaw.exec-policy.unchecked` (low) says so and names the command to look at it. Named profiles and the `OPENCLAW_*_DIR` overrides are not followed yet.
+- **`act.exfil.schema-url`** (medium, hook): a JSON, JSONC, JSON5 or `.code-workspace` file being written with a `$schema` address that carries a long query, fragment or token-like path part. Editors fetch `$schema` addresses by themselves, so the address alone can carry data out.
+- **`act.autorun-config.edit`** (medium, hook): writing `.vscode/tasks.json`, a dev container file or `.gemini/.env`, which start programs or change an agent the next time the folder is opened.
+
+### Changed
+
+- **G1: `Grep` is checked.** The hook matcher now includes `Grep`, and a search whose path or glob reaches `~/.ssh`, `~/.aws`, `~/.kube`, `~/.docker`, `~/.gnupg`, `~/.azure`, `~/.password-store`, `~/.config/gh`, `~/.config/gcloud` or a browser profile is treated like reading those files. `Glob` only lists names and is not added.
+- **G2: MCP file and process tools.** Path arguments of MCP tools (`path`, `file_path`, `paths` and similar) go through the same read check as `Read`, and through the write check when the tool name says it writes. Process tools (names with `process`, `terminal`, `shell`, `session`, `repl`, `exec` or `console`) have their `input`, `stdin`, `text`, `data` and `keys` arguments checked as commands.
+- **G3: one table for files that start programs.** The hook's write protection is now built from the registry's file list (the same list `scan` uses), so files added in 0.9 to 0.13 (dev containers, Zed tasks, Grok Build files, `.code-workspace` and others) are protected and the two lists cannot drift again.
+- **G4: ConfigChange.** Blocked: deleting a settings file that held the SafetyCatch hook, narrowing the hook's matcher so that a watched tool (`Bash`, `PowerShell`, `Read`, `Write`, `Edit`, MCP tools) is no longer covered, and `disableAllHooks` in any settings file (including `settings.local.json`) while the hook is registered elsewhere. Whether Claude Code sends ConfigChange for a deleted file is not documented.
+- **G6: release bundles the tested engine.** `engine.lock.json` names the detection engine version the tool was tested with; the release workflow checks out that engine tag, `BUILDINFO.json` in the package records both versions and commits, and packing fails if the engine found does not match.
+- 53 new tests (1,068); 98 rules. Built and tested with detection engine 0.1.33.
+
 ## [0.13.0] - 2026-12-16
 
 The remaining rows of the second audit's settings-and-trust table (C1, C3 to C9, C11, C13). New locations are marked "not verified" in docs/SUPPORTED_AGENTS.md where the vendor's page was not re-read.

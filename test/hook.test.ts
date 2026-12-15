@@ -494,7 +494,7 @@ describe('hook: command line', () => {
     const cfg = JSON.parse(r.stdout) as { hooks: { PreToolUse: Array<{ matcher: string; hooks: Array<Record<string, unknown>> }> } };
     assert.deepEqual(Object.keys(cfg), ['hooks']);
     assert.equal(cfg.hooks.PreToolUse.length, 2);
-    assert.equal(cfg.hooks.PreToolUse[0]?.matcher, 'Bash|PowerShell|Read|Write|Edit|MultiEdit|NotebookEdit|WebFetch|WebSearch');
+    assert.equal(cfg.hooks.PreToolUse[0]?.matcher, 'Bash|PowerShell|Read|Grep|Write|Edit|MultiEdit|NotebookEdit|WebFetch|WebSearch');
     assert.equal(cfg.hooks.PreToolUse[1]?.matcher, 'mcp__.*');
     const handler = cfg.hooks.PreToolUse[0]?.hooks[0] ?? {};
     assert.equal(handler['type'], 'command');

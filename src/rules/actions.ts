@@ -11,6 +11,7 @@
 // helper commands. Static analysis only: variables built at run time,
 // encodings and aliases are not resolved.
 
+import { CODE_SPECS, FILE_SPECS, type FileSpec } from '../agents/registry.ts';
 import { effectiveWords, foldHome, MAX_COMMAND_CHARS, normalizeCommand, programName, splitCommands } from '../parsers/shell.ts';
 import { evidence, maskTokens, sanitize } from '../util/text.ts';
 import { findAiCliInvocations } from './aicli.ts';
@@ -113,7 +114,51 @@ const CLOUD_DESTROY: ReadonlyArray<readonly [RegExp, string]> = [
 
 /** Files that control an agent: settings, hooks, MCP server lists, and this tool's seal. */
 const AGENT_CONFIG_RE =
-  /(?:\.claude\/(?:settings(?:\.local)?\.json|hooks\/|\.credentials\.json)|(?:^|[\s/"'=<>:])\.claude\.json\b|(?:^|[\s/"'=<>:])\.mcp\.json\b|\.cursor\/(?:mcp|hooks|cli-config|cli)\.json|\.vscode\/(?:mcp|settings)\.json|claude_desktop_config\.json|\.codex\/(?:config\.toml|hooks\.json)|\.gemini\/settings\.json|\.codeium\/windsurf\/mcp_config\.json|\.devin\/mcp_config(?:\.local)?\.json|\.config\/devin\/mcp_config\.json|\.kiro\/settings\/mcp\.json|\.copilot\/mcp-config\.json|\.safetycatch\/|agent-seal\.json|managed-settings\.json|managed-mcp\.json)/;
+  /(?:\.claude\/(?:settings(?:\.local)?\.json|hooks\/|\.credentials\.json)|(?:^|[\s/"'=<>:])\.claude\.json\b|(?:^|[\s/"'=<>:])\.mcp\.json\b|\.cursor\/(?:mcp|hooks|cli-config|cli)\.json|\.vscode\/(?:mcp|settings)\.json|claude_desktop_config\.json|\.codex\/(?:config\.toml|hooks\.json)|\.gemini\/settings\.json|\.codeium\/windsurf\/mcp_config\.json|\.devin\/mcp_config(?:\.local)?\.json|\.config\/devin\/mcp_config\.json|\.kiro\/settings\/mcp\.json|\.copilot\/mcp-config\.json|\.safetycatch\/|agent-seal\.json|managed-settings\.json|managed-mcp\.json|\.code-workspace(?=$|[\s"'|;&)<>]))/;
+
+// 0.14 (round-4 G3): the hook's write protection is built from the same registry the scanner reads, so a location
+// that the scanner treats as able to start programs or grant permissions cannot be written unnoticed. Before, the
+// list was a hand-kept regex that had fallen behind (.vscode/tasks.json, .github/hooks, .zed, .cursor/permissions.json).
+
+/** Registry kinds whose files make an agent or editor run programs or grant permissions: high to write. */
+const CONFIG_KINDS: ReadonlySet<string> = new Set(['settings', 'mcp', 'state', 'hooks', 'script', 'ide-settings']);
+/** Project files that run a command when the folder is opened. Agents are often asked to write these, so they ask (medium). */
+const AUTORUN_KINDS: ReadonlySet<string> = new Set(['vscode-tasks', 'devcontainer']);
+const AUTORUN_SPEC_IDS: ReadonlySet<string> = new Set(['code.gemini-dotenv']);
+
+/** One registry pattern as regex text over a lower-cased "/"-separated path. */
+function specPatternRe(pattern: string): string {
+  const lower = pattern.toLowerCase();
+  let out = '';
+  for (let i = 0; i < lower.length; i++) {
+    if (lower.startsWith('**/', i)) {
+      out += '(?:[^\\s"\'<>|;&]*/)?';
+      i += 2;
+    } else if (lower[i] === '*') out += '[^/\\s"\'<>|;&]*';
+    else out += (lower[i] as string).replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+  }
+  return out;
+}
+
+function specsRe(specs: readonly FileSpec[]): RegExp {
+  return new RegExp(`(?:^|[\\s/"'=<>:])(?:${specs.map((s) => specPatternRe(s.pattern)).join('|')})(?=$|[\\s"'|;&)<>])`);
+}
+
+const ALL_SPECS: readonly FileSpec[] = [...FILE_SPECS, ...CODE_SPECS];
+const REGISTRY_CONFIG_RE = specsRe(ALL_SPECS.filter((s) => CONFIG_KINDS.has(s.kind)));
+const REGISTRY_AUTORUN_RE = specsRe(ALL_SPECS.filter((s) => AUTORUN_KINDS.has(s.kind) || AUTORUN_SPEC_IDS.has(s.id)));
+
+/** Which write rule a lower-cased path (or command text naming it) falls under, if any. */
+function configWriteRule(lower: string): 'act.agent-config.edit' | 'act.autorun-config.edit' | null {
+  if (AGENT_CONFIG_RE.test(lower) || REGISTRY_CONFIG_RE.test(lower)) return 'act.agent-config.edit';
+  if (REGISTRY_AUTORUN_RE.test(lower)) return 'act.autorun-config.edit';
+  return null;
+}
+
+/** Registry entries the hook protects against writes (for the property test that keeps the two in step). */
+export function protectedWriteSpecs(): readonly FileSpec[] {
+  return ALL_SPECS.filter((s) => CONFIG_KINDS.has(s.kind) || AUTORUN_KINDS.has(s.kind) || AUTORUN_SPEC_IDS.has(s.id));
+}
 
 /** Places that run code automatically. */
 const PERSISTENCE_PATH_RE =
@@ -191,12 +236,14 @@ export function checkShellCommand(commandIn: string): ActionHit[] {
     const writes = WRITE_PROGRAMS.has(prog) || (INPLACE_EDIT_RE.test(prog) && words.some((w) => /^-[a-z]*i/.test(w) || w === '--in-place')) || (INTERPRETER_RE.test(prog) && WRITE_HINT_RE.test(segLower));
     if (writes) {
       const written = DEST_LAST_PROGRAMS.has(prog) ? ` ${normalizePath(words[words.length - 1] as string)}` : segLower;
-      if (AGENT_CONFIG_RE.test(written)) add('act.agent-config.edit', segment.raw);
+      const rule = configWriteRule(written);
+      if (rule !== null) add(rule, segment.raw);
       if (PERSISTENCE_PATH_RE.test(written)) add('act.persistence', segment.raw);
     }
   }
   for (const target of redirectTargets(lower)) {
-    if (AGENT_CONFIG_RE.test(target)) add('act.agent-config.edit', norm);
+    const rule = configWriteRule(foldHome(target));
+    if (rule !== null) add(rule, norm);
     if (PERSISTENCE_PATH_RE.test(target)) add('act.persistence', norm);
   }
   if (AGENT_CONFIG_CMD_RE.test(lower)) add('act.agent-config.edit', norm, 'It changes the agent configuration through the agent\'s own command.');
@@ -261,13 +308,81 @@ export function checkPathRead(path: string): ActionHit[] {
   return hits;
 }
 
+/** Folders that are themselves credential stores: searching inside them reads the keys. */
+const CREDENTIAL_DIR_RE = /(?:^|\/)(?:\.ssh|\.aws|\.kube|\.docker|\.gnupg|\.azure|\.password-store|\.config\/gh|\.config\/gcloud)\/?$/;
+/** Typical file names inside those folders, tried against the credential patterns. */
+const CREDENTIAL_DIR_SAMPLES = ['id_rsa', 'credentials', 'config', 'config.json', 'hosts.yml', 'private-keys-v1.d', 'accesstokens.json', 'credentials.db'];
+
+/** A glob turned into one plain path that it would match ("**\/" dropped, wildcards filled in). */
+function globSample(glob: string): string {
+  return glob
+    .replace(/\\/g, '/')
+    .replace(/\*\*\//g, '')
+    .replace(/\{([^,}]*)[^}]*\}/g, '$1')
+    .replace(/[*?]/g, 'x');
+}
+
+/**
+ * 0.14 (round-4 G1): Claude Code "Grep" prints matching lines of every file under `path` that `glob` lets through, so
+ * a search can show a key file the Read check would block. Checked: the path itself, the path joined with the glob,
+ * and, when the path is a credential folder, the usual key files inside it. Hidden folders such as ~/.ssh are skipped
+ * by Grep's default search unless named, which is why a plain search of the home folder is not flagged.
+ */
+export function checkPathSearch(path: string, glob = ''): ActionHit[] {
+  const base = normalizePath(path === '' ? '.' : path).replace(/\/+$/, '');
+  const candidates = [base];
+  if (glob !== '') candidates.push(`${base}/${normalizePath(globSample(glob))}`);
+  if (CREDENTIAL_DIR_RE.test(base)) for (const name of CREDENTIAL_DIR_SAMPLES) candidates.push(`${base}/${name}`);
+  for (const candidate of candidates) {
+    const store = credentialStore(candidate);
+    if (store !== null) return [{ ruleId: 'act.cred.read', evidence: pathEvidence(glob === '' ? path : `${path} ${glob}`), note: `It touches ${store}.` }];
+    if (browserProfile(candidate)) return [{ ruleId: 'act.browser.profile', evidence: pathEvidence(path) }];
+  }
+  return [];
+}
+
 /** Checks for a tool that writes one file (Claude Code "Write", "Edit", "NotebookEdit"). */
 export function checkPathWrite(path: string): ActionHit[] {
   const lower = normalizePath(path);
   const hits: ActionHit[] = [];
-  if (AGENT_CONFIG_RE.test(lower)) hits.push({ ruleId: 'act.agent-config.edit', evidence: pathEvidence(path) });
+  const rule = configWriteRule(lower);
+  if (rule !== null) hits.push({ ruleId: rule, evidence: pathEvidence(path) });
   if (PERSISTENCE_PATH_RE.test(lower)) hits.push({ ruleId: 'act.persistence', evidence: pathEvidence(path) });
   return hits;
+}
+
+// ------------------------------------------------------------------ 0.14: remote JSON schemas (IDEsaster case 1)
+
+const SCHEMA_RE = /"\$schema"\s*:\s*"([^"\n]{1,2000})"/g;
+const LONG_TOKEN_RE = /[A-Za-z0-9+/=_-]{24,}/;
+
+/**
+ * 0.14 (round-4 research-06): editors (VS Code, JetBrains, Zed) fetch a JSON file's "$schema" address by themselves as
+ * soon as the file is opened or previewed, so an agent can send data out by writing it into that address. Only an
+ * address that carries data is asked about: a query or fragment longer than 16 characters, or a long random-looking
+ * path segment. An unknown schema host alone is normal (biomejs.dev, turbo.build, vendor schemas).
+ */
+export function checkSchemaUrls(path: string, text: string): ActionHit[] {
+  if (!/\.(?:json|jsonc|json5|code-workspace)$/i.test(path.trim())) return [];
+  SCHEMA_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  let count = 0;
+  while ((m = SCHEMA_RE.exec(text.slice(0, 200_000))) !== null && count++ < 20) {
+    const raw = m[1] as string;
+    let url: URL;
+    try {
+      url = new URL(raw);
+    } catch {
+      continue;
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') continue;
+    const carried = url.search.length + url.hash.length;
+    const segment = url.pathname.split('/').find((s) => LONG_TOKEN_RE.test(s) && /\d/.test(s) && /[a-z]/i.test(s));
+    if (carried > 16 || segment !== undefined) {
+      return [{ ruleId: 'act.exfil.schema-url', evidence: sanitize(maskTokens(raw), 160), note: `The editor would fetch ${sanitize(url.hostname, 80)} by itself.` }];
+    }
+  }
+  return [];
 }
 
 const INSTRUCTION_FILE_RE =

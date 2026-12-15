@@ -18,6 +18,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildInfo } from './buildinfo.ts';
 
 interface Pkg {
   name: string;
@@ -65,10 +66,16 @@ for (const entry of pkg.files ?? []) {
   cpSync(from, path.join(stage, entry), { recursive: true });
 }
 
+// 1b. Which engine is inside (0.14): refuses to pack when the engine is not the one engine.lock.json names.
+const info = buildInfo(root, path.join(root, '..', 'safetycatch-engine'));
+writeFileSync(path.join(stage, 'BUILDINFO.json'), `${JSON.stringify(info, null, 2)}\n`);
+console.log(`bundling detection engine ${info.engine.version} (${info.engine.commit.slice(0, 12)})`);
+
 // 2. package.json for users: no build scripts, no development tools, no sibling folders.
 const KEEP = ['name', 'version', 'description', 'license', 'author', 'type', 'private', 'engines', 'os', 'bin', 'main', 'exports', 'types', 'files', 'keywords'];
 const release: Record<string, unknown> = {};
 for (const key of KEEP) if (pkg[key] !== undefined) release[key] = pkg[key];
+if (Array.isArray(release['files'])) release['files'] = [...(release['files'] as string[]), 'BUILDINFO.json'];
 const deps = Object.entries(pkg.dependencies ?? {}).filter(([, spec]) => !/^(link|file|workspace):/.test(spec));
 if (deps.length > 0) release['dependencies'] = Object.fromEntries(deps);
 writeFileSync(path.join(stage, 'package.json'), `${JSON.stringify(release, null, 2)}\n`);

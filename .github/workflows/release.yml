@@ -27,17 +27,23 @@ jobs:
         with:
           path: safetycatch-mcp-guard
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ github.repository_owner }}/safetycatch-engine
-          path: safetycatch-engine
-          persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: safetycatch-mcp-guard/package.json
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      # 0.14: the engine release this version was tested with, not whatever is on the engine's main branch today.
+      - name: Read the tested engine version
+        id: engine
+        working-directory: safetycatch-mcp-guard
+        run: echo "tag=$(node -p "require('./engine.lock.json').tag")" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/safetycatch-engine
+          ref: ${{ steps.engine.outputs.tag }}
+          path: safetycatch-engine
+          persist-credentials: false
       - name: The tag must match the version in package.json
         working-directory: safetycatch-mcp-guard
         env:
@@ -70,7 +76,7 @@ jobs:
           file="$(ls *.tgz)"
           engine="$(node -p "require('../../safetycatch-engine/package.json').version")"
           engine_commit="$(git -C ../../safetycatch-engine rev-parse --short HEAD)"
-          built="Built by GitHub Actions from commit ${GITHUB_SHA} with detection engine ${engine} (${engine_commit})."
+          built="Built by GitHub Actions from commit ${GITHUB_SHA} with detection engine ${engine} (tag v${engine}, commit ${engine_commit}), the version named in engine.lock.json. BUILDINFO.json inside the package records the same."
           {
             echo "Test version. Needs [Node.js](https://nodejs.org/) 22.18 or newer on Windows, macOS or Linux."
             echo

@@ -12,7 +12,7 @@ import { maliciousDb } from './malicious.ts';
 import { compareLevels, maxLevel } from './levels.ts';
 import { discover, displayPath, type LocationOptions, type Locations, resolveLocations } from './agents/discover.ts';
 import { splitFrontMatter } from './parsers/frontmatter.ts';
-import { type JsonObject, ParseError, getObject, getString, isObject, newObject, parseJsonc, parseJsoncObject } from './parsers/json.ts';
+import { type JsonObject, ParseError, getObject, getString, isObject, json5ToJsonc, newObject, parseJsonc, parseJsoncObject } from './parsers/json.ts';
 import { MSG } from './messages.ts';
 import { parseToml } from './parsers/toml.ts';
 import { PRODUCT_NAME, VERSION } from './product.ts';
@@ -21,7 +21,7 @@ import { checkDevcontainer, checkDotenv, checkPackageJson, checkScriptFile, chec
 import { GATE_ADVICE, LOCKFILE_MANAGER, PROJECT_GATE_FILES, USER_GATE_FILES, type PackageManager, declaredManager, gateOnByDefault, readGate } from './rules/cooldown.ts';
 import { describeMatch, isLockfileName, lockfilePackages, maliciousMatch, type PackageRef } from './rules/packages.ts';
 import { type RawFinding, checkProjectServers, checkServer, credentialTypes, extractServers } from './rules/mcp.ts';
-import { checkClaudeSettings, checkCodexConfig, checkCursorCliConfig, checkCursorPermissions, checkFrontMatter, checkGeminiSettings, checkHooksFile, checkJunieAllowlist, checkOpencodeConfig, checkVscodeSettings, checkZedSettings } from './rules/settings.ts';
+import { checkClaudeSettings, checkCodexConfig, checkCursorCliConfig, checkCursorPermissions, checkFrontMatter, checkGeminiSettings, checkHooksFile, checkJetbrainsWorkspace, checkJunieAllowlist, checkOpenclawConfig, checkOpencodeConfig, checkVscodeSettings, checkZedSettings } from './rules/settings.ts';
 import { type TextKind, checkCommand, scanText, scanUnicode } from './rules/text.ts';
 import { configDirScripts, isIocScript, obfuscationSigns } from './rules/hook-scripts.ts';
 import type { AgentFinding, DiscoveredFile, McpServer, RiskLevel, ScanResult, ScanSummary } from './types.ts';
@@ -138,7 +138,8 @@ export function analyzeFile(file: DiscoveredFile): FileAnalysis {
           doc['tasks'] = value;
         } else if (isObject(value)) doc = value;
         else throw new ParseError('Expected an object or a list at the top level', 1);
-      } else doc = file.format === 'json' ? parseJsoncObject(file.text) : parseToml(file.text);
+      } else if (file.agent === 'openclaw') doc = parseJsoncObject(json5ToJsonc(file.text));
+      else doc = file.format === 'json' ? parseJsoncObject(file.text) : parseToml(file.text);
     } catch (err) {
       const why = MSG.fileInvalid(file.format.toUpperCase(), err instanceof Error ? err.message : 'parse error');
       const risky = riskyUnreadable(file, err);
@@ -162,6 +163,7 @@ export function analyzeFile(file: DiscoveredFile): FileAnalysis {
         else if (file.agent === 'vscode') checkVscodeSettings(file, doc, raw);
         else if (file.agent === 'cursor') checkCursorCliConfig(file, doc, raw);
         else if (file.agent === 'opencode') checkOpencodeConfig(file, doc, raw);
+        else if (file.agent === 'openclaw') checkOpenclawConfig(file, doc, raw);
       } else if (file.kind === 'hooks') {
         checkHooksFile(file, doc, raw);
       } else if (file.kind === 'package-json') {
@@ -222,6 +224,8 @@ export function analyzeFile(file: DiscoveredFile): FileAnalysis {
     checkWorkflow(file, raw);
   } else if (file.kind === 'dotenv') {
     checkDotenv(file, raw);
+  } else if (file.kind === 'ide-settings') {
+    checkJetbrainsWorkspace(file, raw);
   }
   if (file.spec === 'stray.drop-folder') raw.push({ ruleId: 'cfg.instructions.drop-folder' });
   else if (file.spec === 'stray.parent-folder') raw.push({ ruleId: 'cfg.instructions.parent-folder' });

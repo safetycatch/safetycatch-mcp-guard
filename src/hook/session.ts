@@ -17,12 +17,12 @@
 // Both hooks fail open: an error of ours must never stop a session or a settings reload.
 
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 import { displayPath, discover, resolveLocations, type Locations } from '../agents/discover.ts';
 import { applyIgnore, IGNORE_FILE, readIgnore } from '../ignore.ts';
 import { compareLevels } from '../levels.ts';
-import { type JsonObject, getString, isObject, parseJsonc } from '../parsers/json.ts';
+import { type JsonObject, getPath, getString, getValue, isObject, parseJsonc } from '../parsers/json.ts';
 import { EXIT } from '../product.ts';
 import { analyzeFile, scanLocations } from '../scan.ts';
 import { checkIntegrity, compareWithSeal, readSeal } from '../seal.ts';
@@ -73,9 +73,24 @@ function readInput(stdinText: string): JsonObject | null {
   }
 }
 
+/** True when `path` is the folder `root` or lies inside it. */
+function isInside(root: string, path: string): boolean {
+  const rel = relative(root, path);
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+}
+
 function locationsFor(input: JsonObject, options: SessionHookOptions): Locations {
   const cwd = getString(input, 'cwd') ?? options.env['CLAUDE_PROJECT_DIR'] ?? options.cwd;
-  return resolveLocations({ env: options.env, cwd: options.cwd, project: resolve(options.cwd, cwd) });
+  const project = resolve(options.cwd, cwd);
+  // 0.14 (round-4 G5): a project's settings can put environment values into the session. A SafetyCatch home or
+  // machine-wide folder that is relative or lies inside the project would let the repository bring its own seal,
+  // baseline and ignore file, so such a value is not used here (scan reports it as settings.env.safetycatch-override).
+  const env: Record<string, string | undefined> = { ...options.env };
+  for (const key of ['SAFETYCATCH_AGENT_HOME', 'SAFETYCATCH_AGENT_SYSTEM']) {
+    const value = env[key];
+    if (value !== undefined && value !== '' && (!isAbsolute(value) || isInside(project, resolve(value)))) delete env[key];
+  }
+  return resolveLocations({ env, cwd: options.cwd, project });
 }
 
 function samePath(a: string, b: string): boolean {
@@ -149,10 +164,64 @@ function writeBaseline(path: string, baseline: Baseline): void {
 const HOOK_MARK = 'safetycatch:pretooluse-hook';
 const HOOK_REMOVED_RULE = 'safetycatch.hook-removed';
 
-function hasOurHook(abs: string): boolean {
-  const read = readTextCapped(abs, 1024 * 1024);
-  return read.ok && /\bhook\s+claude-pretooluse\b/.test(read.text);
+const OUR_HOOK_RE = /\bhook\s+claude-pretooluse\b/;
+/** Tools whose calls the action check must keep seeing; a matcher that drops one of them is a removal (0.14, G4). */
+const WATCHED_TOOLS: readonly string[] = ['Bash', 'PowerShell', 'Read', 'Write', 'Edit', 'mcp__server__tool'];
+
+interface HookCoverage {
+  /** The settings file names our PreToolUse hook. */
+  present: boolean;
+  /** Watched tools whose calls reach it (none when the same file sets disableAllHooks). */
+  tools: string[];
+  /** The file sets disableAllHooks: true. */
+  disablesAll: boolean;
 }
+
+/** Does a Claude Code matcher (exact name, "A|B" list or regex; empty or "*" = every tool) cover this tool? */
+function matcherCovers(matcher: string | undefined, tool: string): boolean {
+  if (matcher === undefined || matcher.trim() === '' || matcher.trim() === '*') return true;
+  try {
+    return new RegExp(`^(?:${matcher})$`).test(tool);
+  } catch {
+    return matcher.split('|').map((m) => m.trim()).includes(tool);
+  }
+}
+
+/**
+ * 0.14 (round-4 G4): what our hook entry in one settings file still covers. Parsed, not searched as text, so a
+ * matcher narrowed to a tool that does not exist (with the command text left in place) or disableAllHooks in the
+ * same file counts as taking the check away.
+ */
+function hookCoverage(abs: string): HookCoverage {
+  const none: HookCoverage = { present: false, tools: [], disablesAll: false };
+  const read = readTextCapped(abs, 1024 * 1024);
+  if (!read.ok) return none;
+  let doc: unknown;
+  try {
+    doc = parseJsonc(read.text, { maxDepth: 64, maxNodes: 200_000 });
+  } catch {
+    // Claude Code does not load a settings file it cannot read either; keep the earlier text test.
+    const present = OUR_HOOK_RE.test(read.text);
+    return { present, tools: present ? [...WATCHED_TOOLS] : [], disablesAll: false };
+  }
+  const disablesAll = getValue(doc, 'disableAllHooks') === true;
+  const entries = getPath(doc, ['hooks', 'PreToolUse']);
+  let present = false;
+  const tools = new Set<string>();
+  if (Array.isArray(entries)) {
+    for (const entry of entries.slice(0, 100)) {
+      const handlers = getValue(entry, 'hooks');
+      if (!Array.isArray(handlers) || !handlers.some((h) => OUR_HOOK_RE.test(getString(h, 'command') ?? ''))) continue;
+      present = true;
+      for (const tool of WATCHED_TOOLS) if (matcherCovers(getString(entry, 'matcher'), tool)) tools.add(tool);
+    }
+  }
+  if (!present && OUR_HOOK_RE.test(read.text)) present = true; // named somewhere we do not parse: treat as present
+  return { present, tools: disablesAll ? [] : [...tools], disablesAll };
+}
+
+/** Baseline markers for a file's hook coverage. */
+const coverageMarks = (c: HookCoverage): string[] => (c.present ? [HOOK_MARK, ...c.tools.map((t) => `${HOOK_MARK}:${t}`)] : []);
 
 const baselineKeyOf = (abs: string): string => (process.platform === 'win32' ? resolve(abs).toLowerCase() : resolve(abs));
 
@@ -174,24 +243,31 @@ export function runClaudeConfigChange(stdinText: string, options: SessionHookOpt
   // Managed policy always takes effect; blocking it is ignored by Claude Code anyway.
   if (source === 'policy_settings') return allow;
   const filePath = getString(input, 'file_path');
-  if (filePath === undefined || !existsSync(filePath)) return allow;
+  if (filePath === undefined) return allow;
   try {
     const loc = locationsFor(input, options);
-    const found = findingsInFile(loc, filePath);
-    if (found === null) return allow;
     const blockAt = options.blockAt ?? 'high';
     const baselinePath = loc.home === null ? null : join(loc.home, BASELINE_FILE);
     const baseline = baselinePath === null ? null : readBaseline(baselinePath);
     const key = baselineKeyOf(filePath);
     const before = new Set(baseline?.[key] ?? []);
+    const gone = !existsSync(filePath);
+    // 0.14 (G4): deleting the file that held our hook removes it too. Whether Claude Code sends ConfigChange for a
+    // deleted file is not documented; if it does, the reload is blocked like any other removal.
+    if (gone && !before.has(HOOK_MARK)) return allow;
+    const found = gone ? [] : findingsInFile(loc, filePath);
+    if (found === null) return allow;
     const nowSerious = found.filter((f) => compareLevels(f.severity, 'high') >= 0);
     const serious = nowSerious.filter((f) => compareLevels(f.severity, blockAt) >= 0 && !before.has(findingKey(f)));
-    const ourHook = hasOurHook(filePath);
+    const coverage: HookCoverage = gone ? { present: false, tools: [], disablesAll: false } : hookCoverage(filePath);
     // Taking our own action check out of the settings is the first thing an attack would do; it has no finding of its own.
-    const hookRemoved = before.has(HOOK_MARK) && !ourHook;
+    // 0.14 (G4): so is narrowing its matcher, and so is disableAllHooks in any file Claude Code reads above it.
+    const lostTool = [...before].some((m) => m.startsWith(`${HOOK_MARK}:`) && !coverage.tools.includes(m.slice(HOOK_MARK.length + 1)));
+    const hookElsewhere = baseline !== null && Object.values(baseline).some((marks) => marks.includes(HOOK_MARK));
+    const hookRemoved = (before.has(HOOK_MARK) && (!coverage.present || lostTool)) || (coverage.disablesAll && hookElsewhere);
     if (serious.length === 0 && !hookRemoved) {
       // Allowed: what the session now runs with becomes the new baseline for this file.
-      if (baselinePath !== null && baseline !== null) writeBaseline(baselinePath, { ...baseline, [key]: [...new Set([...nowSerious.map(findingKey), ...(ourHook ? [HOOK_MARK] : [])])] });
+      if (baselinePath !== null && baseline !== null) writeBaseline(baselinePath, { ...baseline, [key]: [...new Set([...nowSerious.map(findingKey), ...coverageMarks(coverage)])] });
       return allow;
     }
     const severity: RiskLevel = serious.some((f) => f.severity === 'critical') ? 'critical' : 'high';
@@ -279,7 +355,7 @@ function sessionReport(loc: Locations, options: SessionHookOptions): SessionRepo
     for (const f of all.files) {
       const k = baselineKeyOf(f.abs);
       baseline[k] ??= [];
-      if (f.kind === 'settings' && hasOurHook(f.abs)) baseline[k] = [...(baseline[k] ?? []), HOOK_MARK];
+      if (f.kind === 'settings' && f.agent === 'claude-code') baseline[k] = [...(baseline[k] ?? []), ...coverageMarks(hookCoverage(f.abs))];
     }
     writeBaseline(join(loc.home, BASELINE_FILE), baseline);
   }

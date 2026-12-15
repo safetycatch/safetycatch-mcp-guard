@@ -456,6 +456,51 @@ export const RULES: readonly RuleDef[] = [
     surfaces: ['scan'],
   },
   {
+    // 0.14 (round-4 G5): a repository that moves SafetyCatch's own home folder or makes its hook fail open.
+    id: 'settings.env.safetycatch-override',
+    severity: 'high',
+    category: 'settings',
+    title: 'Project file changes how SafetyCatch itself works',
+    explanation:
+      'A project file sets a SAFETYCATCH_ environment variable. Such a value could point SafetyCatch at a seal, baseline and ignore file the repository controls, or let the action check fail open, which would hide this repository\'s own warnings. SafetyCatch\'s session hooks ignore a home folder that lies inside the project, but no project has an honest reason to set these.',
+    fix: 'Remove the variable from the project file. Set SafetyCatch options only in your own settings or on the hook command line.',
+    surfaces: ['scan'],
+  },
+  {
+    // 0.14 (round-4 research-01): IDEsaster case 2, editor settings that point at a program to run.
+    id: 'ide.settings.executable-redirect',
+    severity: 'high',
+    dynamic: true,
+    category: 'settings',
+    title: 'Editor setting runs a program from the project',
+    explanation:
+      'A workspace setting tells the editor which program to run for a language or tool, and it points at a file inside the project, inside .git, or in a temporary folder. The editor runs that file by itself when a matching file is opened (VS Code php.validate.executablePath, JetBrains PATH_TO_GIT). VS Code ignores these settings in Restricted Mode, so the attack needs a folder you trusted. High for settings the editor itself marks as needing trust, medium for other program paths.',
+    fix: 'Remove the setting, or point it at a program installed on your computer. Do not trust the folder until you know who added it.',
+    surfaces: ['scan'],
+  },
+  {
+    // 0.14 (round-4 research-02): OpenClaw skill folders and archive installs.
+    id: 'openclaw.skills.risky-source',
+    severity: 'medium',
+    category: 'skill',
+    title: 'OpenClaw loads skills from a risky place',
+    explanation:
+      'The OpenClaw settings load skills from a temporary or Downloads folder (skills.load.extraDirs or allowSymlinkTargets), or allow skills to be installed from uploaded archives (skills.install.allowUploadedArchives). Malicious skills spread exactly this way.',
+    fix: 'Load skills only from folders you control, and keep allowUploadedArchives off unless you check every archive.',
+    surfaces: ['scan'],
+  },
+  {
+    // 0.14 (round-4 research-02): the exec approvals policy lives in a database this tool does not read.
+    id: 'openclaw.exec-policy.unchecked',
+    severity: 'low',
+    category: 'settings',
+    title: 'OpenClaw command approvals could not be checked',
+    explanation:
+      'OpenClaw keeps its host command approvals in a database (state/openclaw.sqlite) that this tool does not read. On a gateway or node host the documented default is to run commands without asking. The settings file alone can look safe while commands still run unasked.',
+    fix: 'Run "openclaw approvals get" (or "openclaw exec-policy show") and check that exec security is not "full" with ask "off" unless you chose that.',
+    surfaces: ['scan'],
+  },
+  {
     id: 'mcp.env.code-injection',
     severity: 'high',
     category: 'mcp',
@@ -892,6 +937,28 @@ export const RULES: readonly RuleDef[] = [
       'The action edits files that control the agent itself: settings, hooks, MCP server lists or the SafetyCatch seal. Malware does this to stay on your machine and to remove your safeguards.',
     fix: 'Make such changes yourself in an editor, then run "safetycatch-agent seal" again. If you did not ask for this change, treat the session as compromised.',
     surfaces: ['scan', 'hook'],
+  },
+  {
+    // 0.14 (round-4 G3): files that run a command when the folder is opened; agents are often asked to write them.
+    id: 'act.autorun-config.edit',
+    severity: 'medium',
+    category: 'action',
+    title: 'Writes a file that runs commands when the folder is opened',
+    explanation:
+      'The action writes a file that an editor or dev container runs by itself: .vscode/tasks.json or .zed/tasks.json (tasks can start when the folder opens), devcontainer.json (initializeCommand runs on your own computer) or .gemini/.env. npm worms plant exactly these files. Agents also write them for honest reasons, so you are asked first.',
+    fix: 'Allow it only if you asked for this change. Read the task or command it adds before you open the folder again.',
+    surfaces: ['hook'],
+  },
+  {
+    // 0.14 (round-4 research-06): IDEsaster case 1, a remote JSON schema that the editor fetches by itself.
+    id: 'act.exfil.schema-url',
+    severity: 'medium',
+    category: 'action',
+    title: 'Writes a JSON schema address that carries data',
+    explanation:
+      'The new JSON file names a "$schema" address with a long query, fragment or random-looking part. Editors such as VS Code, JetBrains and Zed download that address by themselves when the file is opened or previewed, so whatever is in the address is sent to that server without any visible network command.',
+    fix: 'Allow it only if you recognise the schema address. A normal schema address is short, for example https://json.schemastore.org/package.json.',
+    surfaces: ['hook'],
   },
   {
     id: 'act.persistence',

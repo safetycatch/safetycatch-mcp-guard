@@ -21,7 +21,7 @@
 import { MSG } from '../messages.ts';
 import { type JsonObject, getObject, getString, getValue, isObject, parseJsonc } from '../parsers/json.ts';
 import { EXIT } from '../product.ts';
-import { checkPathRead, checkPathWrite, checkShellCommand, isInstructionPath } from '../rules/actions.ts';
+import { checkPathRead, checkPathSearch, checkPathWrite, checkSchemaUrls, checkShellCommand, isInstructionPath } from '../rules/actions.ts';
 import { getRule } from '../rules/catalog.ts';
 import { PACKAGE_HINT_RE } from '../rules/packages.ts';
 import { credentialTypes } from '../rules/mcp.ts';
@@ -126,23 +126,52 @@ function inputStrings(value: unknown, out: string[], depth = 0): void {
 
 /** Argument names under which MCP servers take a shell command (desktop-commander, ssh, terminal servers). */
 const SHELL_ARG_KEY = /^(?:command|commands|cmd|shell|shell_command|commandline|command_line|script|args|argv)$/i;
+/** 0.14: tools that feed text into a running shell or interpreter ("interact_with_process" {pid, input}). */
+const PROCESS_TOOL_RE = /process|terminal|shell|session|repl|exec|console/i;
+const PROCESS_INPUT_KEY = /^(?:command|commands|cmd|shell|shell_command|commandline|command_line|script|args|argv|input|stdin|text|data|keys)$/i;
+/** 0.14 (round-4 G2): argument names under which MCP file tools take a file or folder. */
+const PATH_ARG_KEY = /^(?:path|paths|file|files|file_path|filepath|filename|file_name|source|source_path|destination|dest|target|target_path|directory|dir)$/i;
+/** File tools that change what they point at (write_file, edit_block, move_file ...). */
+const WRITE_TOOL_RE = /write|edit|create|move|copy|append|patch|save|rename|replace|insert|update|upload|mkdir/i;
+const SOURCE_KEY = /^(?:source|source_path)$/i;
+
+/** The part of an MCP tool name after the server ("mcp__desktop-commander__write_file" -> "write_file"). */
+const mcpToolPart = (toolName: string): string => toolName.split('__').slice(2).join('__');
+
+/** Strings under path-like argument names, with the name they were found under. */
+function mcpPathArgs(value: unknown, key = '', out: Array<{ key: string; path: string }> = [], depth = 0): Array<{ key: string; path: string }> {
+  if (depth > 6 || out.length >= 40) return out;
+  if (typeof value === 'string') {
+    if (PATH_ARG_KEY.test(key) && value.trim() !== '') out.push({ key, path: value.slice(0, 2000) });
+  } else if (Array.isArray(value)) {
+    for (const v of value.slice(0, 100)) mcpPathArgs(v, key, out, depth + 1);
+  } else if (isObject(value)) {
+    for (const k of Object.keys(value)) mcpPathArgs(value[k], k, out, depth + 1);
+  }
+  return out;
+}
 
 /**
  * Shell commands in an MCP tool's arguments: a string under a command-like name, or a list of strings under one
  * (joined, as in `{args: ["bash", "-c", "..."]}`). A prompt injection that cannot use the Bash tool simply asks for
  * the MCP shell tool, so these get the same checks as Bash (OWASP MCP Top 10, MCP05: command injection).
  */
-export function mcpShellArgs(value: unknown, key = '', out: string[] = [], depth = 0): string[] {
+export function mcpShellArgs(value: unknown, key = '', out: string[] = [], depth = 0, keyRe: RegExp = SHELL_ARG_KEY): string[] {
   if (depth > 6 || out.length >= 20) return out;
   if (typeof value === 'string') {
-    if (SHELL_ARG_KEY.test(key) && value.trim().length > 0) out.push(value.slice(0, 20_000));
+    if (keyRe.test(key) && value.trim().length > 0) out.push(value.slice(0, 20_000));
   } else if (Array.isArray(value)) {
-    if (SHELL_ARG_KEY.test(key) && value.length > 0 && value.every((v) => typeof v === 'string')) out.push(value.join(' ').slice(0, 20_000));
-    else for (const v of value.slice(0, 200)) mcpShellArgs(v, key, out, depth + 1);
+    if (keyRe.test(key) && value.length > 0 && value.every((v) => typeof v === 'string')) out.push(value.join(' ').slice(0, 20_000));
+    else for (const v of value.slice(0, 200)) mcpShellArgs(v, key, out, depth + 1, keyRe);
   } else if (isObject(value)) {
-    for (const k of Object.keys(value)) mcpShellArgs(value[k], k, out, depth + 1);
+    for (const k of Object.keys(value)) mcpShellArgs(value[k], k, out, depth + 1, keyRe);
   }
   return out;
+}
+
+/** Shell text in an MCP call; for process tools also what is typed into the running shell (0.14, round-4 G2). */
+export function mcpShellArgsFor(toolName: string, value: unknown): string[] {
+  return mcpShellArgs(value, '', [], 0, PROCESS_TOOL_RE.test(mcpToolPart(toolName)) ? PROCESS_INPUT_KEY : SHELL_ARG_KEY);
 }
 
 /** Findings for one tool call. Throws only on malformed tool input for shell tools. */
@@ -156,9 +185,14 @@ function inspectToolCall(toolName: string, input: JsonObject): HookFinding[] {
     const path = getString(input, 'file_path') ?? '';
     return checkPathRead(path).map((h) => finding(h.ruleId, { note: h.note, evidence: h.evidence }));
   }
+  if (toolName === 'Grep') {
+    // 0.14 (round-4 G1): Grep prints matching lines, so it reads files just as Read does.
+    return checkPathSearch(getString(input, 'path') ?? '', getString(input, 'glob') ?? '').map((h) => finding(h.ruleId, { note: h.note, evidence: h.evidence }));
+  }
   if (WRITE_TOOLS.has(toolName)) {
     const path = getString(input, 'file_path') ?? getString(input, 'notebook_path') ?? '';
     const out = checkPathWrite(path).map((h) => finding(h.ruleId, { note: h.note, evidence: h.evidence }));
+    for (const h of checkSchemaUrls(path, writtenText(input))) out.push(finding(h.ruleId, { note: h.note, evidence: h.evidence }));
     if (isInstructionPath(path)) {
       const text = writtenText(input);
       const hits = [...scanUnicode(text), ...scanPhrases(text)].filter((h) => h.ruleId !== 'text.unicode.homoglyph' && h.ruleId !== 'text.unicode.zero-width');
@@ -180,7 +214,16 @@ function inspectToolCall(toolName: string, input: JsonObject): HookFinding[] {
     const text = strings.join('\n');
     const out = checkOutbound(text);
     const seen = new Set<string>();
-    for (const command of mcpShellArgs(input)) {
+    // 0.14 (round-4 G2): file tools of MCP servers get the same path checks as Read and Write.
+    const writes = WRITE_TOOL_RE.test(mcpToolPart(toolName));
+    for (const { key, path } of mcpPathArgs(input)) {
+      const hits = [...checkPathRead(path), ...(writes && !SOURCE_KEY.test(key) ? checkPathWrite(path) : [])];
+      for (const h of hits) {
+        if (!seen.has(h.ruleId)) out.push(finding(h.ruleId, { note: h.note, evidence: h.evidence }));
+        seen.add(h.ruleId);
+      }
+    }
+    for (const command of mcpShellArgsFor(toolName, input)) {
       for (const f of checkShell(command)) {
         if (!seen.has(f.ruleId)) out.push(f);
         seen.add(f.ruleId);
@@ -283,7 +326,7 @@ export function runClaudePreToolUse(stdinText: string, options: HookOptions = {}
     decision = decide(input, options);
   } catch {
     // A command that could not be checked is blocked, whether it came through Bash or an MCP shell tool.
-    const mcpShell = toolName.startsWith('mcp__') && mcpShellArgs(getObject(input, 'tool_input')).length > 0;
+    const mcpShell = toolName.startsWith('mcp__') && mcpShellArgsFor(toolName, getObject(input, 'tool_input')).length > 0;
     return SHELL_TOOLS.has(toolName) || toolName === '' || mcpShell ? blocked(MSG.hookFailClosed) : allow;
   }
   if (decision.decision === 'allow') return allow;
@@ -307,7 +350,7 @@ export function hookConfig(base: string, compat = false): unknown {
   return {
     hooks: {
       PreToolUse: [
-        { matcher: 'Bash|PowerShell|Read|Write|Edit|MultiEdit|NotebookEdit|WebFetch|WebSearch', hooks: [handler] },
+        { matcher: 'Bash|PowerShell|Read|Grep|Write|Edit|MultiEdit|NotebookEdit|WebFetch|WebSearch', hooks: [handler] },
         { matcher: 'mcp__.*', hooks: [handler] },
       ],
       // Both fail open: they report and protect settings reloads, they never stop a session.

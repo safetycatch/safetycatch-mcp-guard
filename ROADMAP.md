@@ -42,7 +42,10 @@ Where safetycatch-mcp-guard goes after 0.10.0. Items are ordered inside each gro
 - **More project grant files** (row C10, rest): `.grok/config.toml` permission rules and `permission_mode`, Devin `.devin/config.json` `permissions.allow` and `hooks`.
 - **More helper command keys** (row C2, rest): Codex `otel.headers_helper`, `gateway_oauth.credential_export.command`, `desktop.custom_file_handlers.*.command`.
 - **Who can write a machine-wide file on Windows** (row C5): needs the file's access list (`icacls` or a native call); today only Linux and macOS raise `cfg.system.present` to high. The Claude Code policy value in `HKCU\\SOFTWARE\\Policies\\ClaudeCode` is not read (would need `reg.exe`, opt-in).
-- **`*.code-workspace`** settings and tasks blocks (row C9).
+- **`*.code-workspace`** settings and tasks blocks (row C9). Writes to them are already protected by the hook (0.14.0).
+- **Zed and other editors' program-path settings** (IDEsaster class): only VS Code and JetBrains keys verified so far.
+- **OpenClaw**: named profiles, `OPENCLAW_WORKSPACE_DIR` / `OPENCLAW_STATE_DIR` overrides, and the SQLite exec-approvals policy.
+- **`Glob` tool** in the hook matcher (it only lists names today).
 - **The false-alarm list of the second audit** (unanchored globs, `mcp.runner.unpinned` in user scope, notification hooks, `.example` files, attack examples in documentation, release-age defaults of current package managers).
 - **Registry housekeeping**: documentation URLs that moved (cursor.com to docs.grok.com, developers.openai.com to learn.chatgpt.com) and entries to re-mark verified or legacy.
 

@@ -15,6 +15,7 @@ export type AgentId =
   | 'codex-cli'
   | 'kiro-cli'
   | 'opencode'
+  | 'openclaw'
   | 'antigravity'
   | 'zed'
   | 'other'
@@ -42,7 +43,8 @@ export type FileKind =
   | 'ci-workflow'
   | 'vscode-tasks' // .vscode/tasks.json and .zed/tasks.json (tasks that can run when the folder opens)
   | 'devcontainer' // 0.13: devcontainer.json (initializeCommand runs on the host before the container exists)
-  | 'dotenv'; // 0.13: project .env files, read for key names only (values are never kept or shown, except an endpoint's host)
+  | 'dotenv' // 0.13: project .env files, read for key names only (values are never kept or shown, except an endpoint's host)
+  | 'ide-settings'; // 0.14: editor project files that name programs to run (JetBrains .idea/workspace.xml; only PATH_TO_GIT is read)
 
 export type FileFormat = 'json' | 'toml' | 'yaml' | 'markdown' | 'text';
 

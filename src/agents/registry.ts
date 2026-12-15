@@ -66,6 +66,9 @@ const GROK_PERMS = 'https://docs.grok.com/build/agent/permissions';
 const ZED_AGENT = 'https://zed.dev/docs/ai/agent-settings';
 const ZED_TASKS = 'https://zed.dev/docs/tasks';
 const DEVCONTAINER = 'https://containers.dev/implementors/json_reference/';
+const OPENCLAW_SKILLS = 'https://docs.openclaw.ai/tools/skills-config';
+const OPENCLAW_WORKSPACE = 'https://docs.openclaw.ai/concepts/agent-workspace';
+const IDESASTER = 'https://maccarita.com/posts/idesaster/';
 
 const STATE_MAX = 16 * 1024 * 1024;
 
@@ -236,6 +239,12 @@ export const FILE_SPECS: readonly FileSpec[] = [
   { id: 'system.codex.hooks', agent: 'codex-cli', scope: 'user', base: 'system', platforms: ['linux'], pattern: 'codex/hooks.json', kind: 'hooks', format: 'json', verified: true, source: CODEX },
   { id: 'system.codex.hooks-win', agent: 'codex-cli', scope: 'user', base: 'system', platforms: ['win32'], pattern: 'OpenAI/Codex/hooks.json', kind: 'hooks', format: 'json', verified: true, source: CODEX },
   { id: 'system.cursor.hooks', agent: 'cursor', scope: 'user', base: 'system', platforms: ['win32'], pattern: 'Cursor/hooks.json', kind: 'hooks', format: 'json', verified: true, source: 'https://docs.grok.com/build/agent/hooks' },
+  // ------------------------------------------------------------ 0.14: OpenClaw (docs read 2026-12-16). openclaw.json is JSON5.
+  // Named profiles (~/.openclaw-<profile>) and OPENCLAW_WORKSPACE_DIR / OPENCLAW_STATE_DIR overrides are not followed.
+  { id: 'openclaw.user.config', agent: 'openclaw', scope: 'user', base: 'home', pattern: '.openclaw/openclaw.json', kind: 'settings', format: 'json', verified: true, source: OPENCLAW_SKILLS, note: 'JSON5. Host command approvals live in state/openclaw.sqlite, which is not read.' },
+  { id: 'openclaw.user.skills', agent: 'openclaw', scope: 'user', base: 'home', pattern: '.openclaw/skills/*/SKILL.md', kind: 'skill', format: 'markdown', verified: true, source: OPENCLAW_SKILLS, note: 'Managed skills.' },
+  { id: 'openclaw.workspace.skills', agent: 'openclaw', scope: 'user', base: 'home', pattern: '.openclaw/workspace/skills/*/SKILL.md', kind: 'skill', format: 'markdown', verified: true, source: OPENCLAW_WORKSPACE, note: 'Skills of the default workspace; they take precedence over every other skill folder.' },
+  { id: 'openclaw.workspace.agents-md', agent: 'openclaw', scope: 'user', base: 'home', pattern: '.openclaw/workspace/AGENTS.md', kind: 'instructions', format: 'markdown', verified: true, source: OPENCLAW_WORKSPACE },
   { id: 'system.cursor.hooks-linux', agent: 'cursor', scope: 'user', base: 'system', platforms: ['linux'], pattern: 'cursor/hooks.json', kind: 'hooks', format: 'json', verified: true, source: 'https://docs.grok.com/build/agent/hooks' },
 ];
 
@@ -267,6 +276,8 @@ export const CODE_SPECS: readonly FileSpec[] = [
   { id: 'code.dotenv', agent: 'project-code', scope: 'project', base: 'project', pattern: '.env', kind: 'dotenv', format: 'text', verified: true, source: 'n/a' },
   { id: 'code.dotenv-local', agent: 'project-code', scope: 'project', base: 'project', pattern: '.env.local', kind: 'dotenv', format: 'text', verified: true, source: 'n/a' },
   { id: 'code.gemini-dotenv', agent: 'project-code', scope: 'project', base: 'project', pattern: '.gemini/.env', kind: 'dotenv', format: 'text', verified: true, source: GEMINI },
+  // 0.14: JetBrains project settings; only the Git program path is read (IDEsaster case 2).
+  { id: 'code.jetbrains-workspace', agent: 'project-code', scope: 'project', base: 'project', pattern: '.idea/workspace.xml', kind: 'ide-settings', format: 'text', verified: true, source: IDESASTER, note: 'Only PATH_TO_GIT is read.' },
   { id: 'code.justfile', agent: 'project-code', scope: 'project', base: 'project', pattern: 'justfile', kind: 'shell-script', format: 'text', verified: true, source: 'n/a' },
 ];
 
@@ -282,6 +293,7 @@ export const AGENT_NAMES: Readonly<Record<AgentId, string>> = {
   'codex-cli': 'Codex CLI',
   'kiro-cli': 'Kiro CLI / Amazon Q Developer CLI',
   opencode: 'OpenCode',
+  openclaw: 'OpenClaw',
   other: 'Other agents',
   shared: 'Shared instruction files',
   'project-code': 'Project code',

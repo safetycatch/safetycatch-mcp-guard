@@ -249,6 +249,17 @@ Paths are relative to a base folder: your home folder (`~/`), the project folder
 | `~/` | `AppData/Roaming/Zed/settings.json` | settings | unverified | [docs](https://zed.dev/docs/ai/agent-settings) | Windows location (%APPDATA%\Zed). |
 | project | `.zed/settings.json` | settings | unverified | [docs](https://zed.dev/docs/ai/agent-settings) |  |
 
+## OpenClaw
+
+4 locations, 4 verified.
+
+| Location | Path | Used for | Status | Source | Note |
+|---|---|---|---|---|---|
+| `~/` | `.openclaw/openclaw.json` | settings | verified | [docs](https://docs.openclaw.ai/tools/skills-config) | JSON5. Host command approvals live in state/openclaw.sqlite, which is not read. |
+| `~/` | `.openclaw/skills/*/SKILL.md` | skill | verified | [docs](https://docs.openclaw.ai/tools/skills-config) | Managed skills. |
+| `~/` | `.openclaw/workspace/skills/*/SKILL.md` | skill | verified | [docs](https://docs.openclaw.ai/concepts/agent-workspace) | Skills of the default workspace; they take precedence over every other skill folder. |
+| `~/` | `.openclaw/workspace/AGENTS.md` | instructions | verified | [docs](https://docs.openclaw.ai/concepts/agent-workspace) |  |
+
 ## Project code checked for AI CLI misuse
 
 These files are scanned for commands that start an AI CLI with its safety checks off. They are not part of the seal. With `scan --deps`, the install scripts of packages in `node_modules` are checked as well.
@@ -278,6 +289,7 @@ These files are scanned for commands that start an AI CLI with its safety checks
 | project | `.env` | dotenv | verified |  |  |
 | project | `.env.local` | dotenv | verified |  |  |
 | project | `.gemini/.env` | dotenv | verified | [docs](https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md) |  |
+| project | `.idea/workspace.xml` | ide-settings | verified | [docs](https://maccarita.com/posts/idesaster/) | Only PATH_TO_GIT is read. |
 | project | `justfile` | shell-script | verified |  |  |
 
 ## AI CLI flags

@@ -245,6 +245,58 @@ export function parseJsoncObject(text: string, limits: ParseLimits = {}): JsonOb
   return value;
 }
 
+/**
+ * 0.14: rewrite the two JSON5 forms that OpenClaw's documented examples use, unquoted object keys and single-quoted
+ * strings, into JSONC that parseJsonc reads. Comments and trailing commas are already accepted. Other JSON5 forms
+ * (hex numbers, Infinity, line continuations) still fail and surface as an unreadable file.
+ */
+export function json5ToJsonc(text: string): string {
+  let out = '';
+  let i = 0;
+  const n = text.length;
+  while (i < n) {
+    const c = text[i] as string;
+    if (c === '"' || c === "'") {
+      // a string: copied as a double-quoted string
+      let j = i + 1;
+      let body = '';
+      while (j < n && text[j] !== c) {
+        if (text[j] === '\\' && j + 1 < n) {
+          body += text[j + 1] === "'" ? "'" : `\\${text[j + 1]}`;
+          j += 2;
+          continue;
+        }
+        body += c === "'" && text[j] === '"' ? '\\"' : text[j];
+        j++;
+      }
+      out += `"${body}"`;
+      i = j + 1;
+    } else if (c === '/' && text[i + 1] === '/') {
+      const end = text.indexOf('\n', i);
+      const stop = end === -1 ? n : end;
+      out += text.slice(i, stop);
+      i = stop;
+    } else if (c === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      const stop = end === -1 ? n : end + 2;
+      out += text.slice(i, stop);
+      i = stop;
+    } else if (/[A-Za-z_$]/.test(c)) {
+      let j = i;
+      while (j < n && /[\w$-]/.test(text[j] as string)) j++;
+      const word = text.slice(i, j);
+      let k = j;
+      while (k < n && /\s/.test(text[k] as string)) k++;
+      out += text[k] === ':' && !['true', 'false', 'null'].includes(word) ? `"${word}"` : word;
+      i = j;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
 // ---------- typed access helpers (never throw) ----------
 
 export function getObject(value: unknown, key: string): JsonObject | undefined {
