@@ -4,7 +4,7 @@
 
 It is part of the [SafetyCatch](../README.md) suite and uses the shared [safetycatch-engine](../safetycatch-engine/README.md) for command, link and secret checks.
 
-- **Status:** 0.14.0, not published to npm. Read-only by default, no network use, no telemetry.
+- **Status:** 0.14.1, not published to npm. Read-only by default, no network use, no telemetry.
 - **Runs on:** Node.js 22.18 or newer, on Windows, macOS and Linux. Pure TypeScript, no native code.
 
 ## Who it is for
@@ -32,13 +32,13 @@ It is part of the [SafetyCatch](../README.md) suite and uses the shared [safetyc
 You need [Node.js](https://nodejs.org/) 22.18 or newer. Install it with one command (the line for the newest version is always on the [latest release](https://github.com/safetycatch/safetycatch-mcp-guard/releases/latest)):
 
 ```bash
-npm install -g https://github.com/safetycatch/safetycatch-mcp-guard/releases/download/v0.14.0/safetycatch-mcp-guard-0.14.0.tgz
+npm install -g https://github.com/safetycatch/safetycatch-mcp-guard/releases/download/v0.14.1/safetycatch-mcp-guard-0.14.1.tgz
 safetycatch-agent help
 ```
 
 On Windows, type this in Command Prompt. If PowerShell answers "running scripts is disabled on this system", PowerShell blocks the small launcher files npm adds, Command Prompt does not.
 
-To check that the file you downloaded was built by this repository's release workflow from the tagged source (optional, needs the [GitHub CLI](https://cli.github.com/)): `gh attestation verify safetycatch-mcp-guard-0.14.0.tgz -R safetycatch/safetycatch-mcp-guard`.
+To check that the file you downloaded was built by this repository's release workflow from the tagged source (optional, needs the [GitHub CLI](https://cli.github.com/)): `gh attestation verify safetycatch-mcp-guard-0.14.1.tgz -R safetycatch/safetycatch-mcp-guard`.
 
 To remove it: first take the hook out of your Claude Code settings (it is set to block every tool call if the program is missing), then `npm uninstall -g safetycatch-mcp-guard`. To update, run the install line of the newer release; the hook keeps working because the program stays in the same place.
 

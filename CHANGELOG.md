@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-16
+
+### Changed
+
+- Built with engine 0.1.34 (tag `v0.1.34`, pinned in `engine.lock.json`). For commands an agent runs this means: a download piped into a shell is now caught when the shell or downloader name is split by an empty quote pair, partly quoted, written with a backslash inside it, or given as a `?` pattern after the pipe; and PowerShell command names built from letters picked out of a string (the stock Invoke-Obfuscation forms) are seen as running code. The engine's honest-command false alarms on its benchmark are unchanged (54 of 21,102 on the test split).
+
 ## [0.14.0] - 2026-12-16
 
 Fixes from the fourth audit (hook gaps G1 to G6) and three research items (editor settings that start a program, OpenClaw, `$schema` addresses). Run `safetycatch-agent install` again after upgrading so that the hook matcher includes `Grep`.
