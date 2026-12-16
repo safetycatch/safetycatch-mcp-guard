@@ -64,11 +64,11 @@ describe('scan output formats', () => {
   });
 
   test('--verbose lists the files and marks unverified locations', () => {
-    const fx = fixture({ home: { '.cursor/hooks.json': { version: 1, hooks: {} }, '.claude/settings.json': {} } });
+    const fx = fixture({ home: { '.claude/plugins/m/.claude-plugin/marketplace.json': { name: 'm', plugins: [] }, '.claude/settings.json': {} } });
     const text = scanText(scanLocations(fx.loc), true);
     assert.match(text, /Files found:\n/);
     assert.match(text, /~\/\.claude\/settings\.json {2}\(Claude Code, settings\)/);
-    assert.match(text, /~\/\.cursor\/hooks\.json {2}\(Cursor, hooks, location not verified against vendor docs\)/);
+    assert.match(text, /~\/\.claude\/plugins\/m\/\.claude-plugin\/marketplace\.json {2}\(Claude Code, plugin-marketplace, location not verified against vendor docs\)/);
   });
 
   test('JSON: summary, findings, files and servers without contents or absolute paths', () => {
@@ -164,7 +164,7 @@ describe('command line', () => {
 
   test('scan exit codes: 0 clean, 1 medium, 2 high or critical', async () => {
     assert.equal((await runCli(scanArgs(cleanFixture()))).code, 0);
-    const medium = fixture({ home: { '.cursor/mcp.json': { mcpServers: { n: { command: 'npx', args: ['-y', 'notes-mcp'] } } } } });
+    const medium = fixture({ project: { '.cursor/mcp.json': { mcpServers: { n: { command: 'npx', args: ['-y', 'notes-mcp'] } } } } });
     assert.equal((await runCli(scanArgs(medium))).code, 1);
     assert.equal((await runCli(scanArgs(messyFixture()))).code, 2);
     const low = fixture({ home: { '.claude/settings.json': { permissions: { defaultMode: 'acceptEdits' } } } });

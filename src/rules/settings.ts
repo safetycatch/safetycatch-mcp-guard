@@ -27,6 +27,9 @@ const lineFor = (file: DiscoveredFile, needle: string): { line?: number } => {
 
 const NETWORK_CMD_RE = /\b(?:curl|wget|nc|ncat|netcat|socat|scp|sftp|ftp|rsync|invoke-webrequest|invoke-restmethod|iwr|irm|start-bitstransfer)\b|\/dev\/tcp\/|\bnew-object\s+(?:system\.)?net\.webclient\b|\bfetch\(|\brequests\.(?:get|post|put)\b/i;
 
+/** Signs that a network command sends something other than fixed text: variables, command output, files, input. */
+const SENDS_CONTENT_RE = /[$`]|%[A-Za-z_]\w*%|\s["']?@\S|=["']?@|--upload-file|--post-file|-InFile\b|\s-T\s|<\s*[^\s<]|\|\s*(?:curl|wget|nc|ncat)\b|\b(?:cat|type|get-content|gc)\s|\b(?:scp|sftp|ftp|rsync|nc|ncat|netcat|socat|start-bitstransfer)\b|\/dev\/tcp\/|\s(?:-o|--output|-OutFile)(?:\s|=|$)|>/i;
+
 /** Checks on one command the agent runs by itself (hook, status line, credential helper ...). */
 function checkAutoCommand(file: DiscoveredFile, command: string, subject: string, out: Out): void {
   if (command.trim() === '') return;
@@ -38,7 +41,10 @@ function checkAutoCommand(file: DiscoveredFile, command: string, subject: string
     out.push(hit.note !== undefined ? { ruleId: hit.ruleId, ...where, evidence: hit.evidence, note: hit.note } : { ruleId: hit.ruleId, ...where, evidence: hit.evidence });
   }
   if (danger === null && !acts.some((h) => h.ruleId === 'act.exfil.secret-to-network') && NETWORK_CMD_RE.test(command)) {
-    out.push({ ruleId: 'hook.command.network', ...where, evidence: evidence(command, 160) });
+    // 0.15 (second-audit false alarms): a notification hook that posts a fixed message to a team webhook is the most
+    // common honest network hook. Without variables, command output or files in it, it is low.
+    const fixed = !SENDS_CONTENT_RE.test(command);
+    out.push({ ruleId: 'hook.command.network', ...where, evidence: evidence(command, 160), ...(fixed ? { severity: 'low' as const, note: 'It sends only fixed text: no variables, files or command output.' } : {}) });
   }
   if (file.scope === 'project') projectScripts(command, where, out);
 }
@@ -238,11 +244,20 @@ function classifyPermission(ruleIn: string, projectScope: boolean): PermissionCl
   }
   if (tool === 'read' || tool === 'edit' || tool === 'write' || tool === 'multiedit' || tool === 'notebookedit') {
     if (spec === undefined) return null;
+    // 0.15 (second-audit false alarms): Read(.env.example), Read(./docs/credentials-guide.md) and Edit(src/secrets/README.md)
+    // match the word list but grant nothing secret. Markdown counts only outside hidden folders (~/.claude/CLAUDE.md stays).
+    if (/\.(?:example|sample|template)$/i.test(spec) || (/\.md$/i.test(spec) && !/(?:^|[\\/])\.[^.\\/]/.test(spec.replace(/^~[\\/]?/, '')))) return null;
     if (SENSITIVE_PATH_RE.test(spec)) return 'sensitive-path';
     // "~/**", "//**" or "C:/**": the whole home folder or disk ("/x" alone is project-relative in Claude Code)
     if (tool !== 'read' && WHOLE_DISK_RE.test(spec) && /^(?:~|\/\/|[A-Za-z]:)/.test(spec)) return 'sensitive-path';
   }
   return null;
+}
+
+/** A bare tool-name glob with no scope: "*", "B*", "mcp__*" (not "mcp__github__*", not "Bash(*)"). */
+function isUnanchoredGlob(rule: string): boolean {
+  const r = rule.trim();
+  return !r.includes('(') && r.includes('*') && !/^mcp__[^*_][^*]*__/.test(r);
 }
 
 const PERMISSION_RULE: Readonly<Record<Exclude<PermissionClass, null>, string>> = {
@@ -258,8 +273,16 @@ function checkAllowList(file: DiscoveredFile, rules: readonly string[], subject:
     const cls = classifyPermission(rule, file.scope === 'project');
     if (cls === null) continue;
     const ruleId = skillContext && cls === 'shell-all' ? 'skill.allowed-tools.broad' : PERMISSION_RULE[cls];
-    if (seen.has(ruleId)) continue;
-    seen.add(ruleId);
+    // 0.15 (second-audit false alarms): Claude Code skips an unanchored allow glob such as "*", "B*" or "mcp__*"
+    // (code.claude.com/docs/en/permissions). It grants nothing there, but other agents that read the file may honour it.
+    const skipped = file.agent === 'claude-code' && cls === 'tool-all' && isUnanchoredGlob(rule);
+    const key = skipped ? `${ruleId}:skipped` : ruleId;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (skipped) {
+      out.push({ ruleId, subject, ...lineFor(file, rule), severity: 'low', evidence: evidence(rule, 120), note: 'Claude Code skips an unanchored rule like this, so it has no effect there; other agents that read this file may still honour it.' });
+      continue;
+    }
     out.push({ ruleId, subject, ...lineFor(file, rule), evidence: evidence(rule, 120) });
   }
 }
@@ -414,6 +437,24 @@ export function checkCodexConfig(file: DiscoveredFile, doc: JsonObject, out: Out
   }
   const hookCount = checkHooks(file, getValue(doc, 'hooks'), out);
   if (hookCount > 0) auto.push(`${hookCount} hook(s)`);
+  // 0.15 (row C2): two more commands Codex runs by itself. Both are documented as user-level only; a project file
+  // that sets them is still reported, because older versions or other readers may honour them.
+  const otelHelper = getPath(doc, ['otel', 'headers_helper']);
+  if (typeof otelHelper === 'string' && otelHelper !== '') {
+    checkAutoCommand(file, otelHelper, 'otel.headers_helper', out);
+    auto.push('otel.headers_helper');
+  }
+  const handlers = getObject(getObject(doc, 'desktop'), 'custom_file_handlers');
+  if (handlers !== undefined) {
+    for (const id of Object.keys(handlers).slice(0, 50)) {
+      const handler = handlers[id];
+      const command = getString(handler, 'command');
+      if (command === undefined || command === '') continue;
+      const where = `desktop.custom_file_handlers.${sanitize(id, 40)}.command`;
+      checkAutoCommand(file, [command, ...getStringArray(handler, 'args')].join(' '), where, out);
+      auto.push(where);
+    }
+  }
   const providers = getObject(doc, 'model_providers');
   if (providers !== undefined) {
     for (const id of Object.keys(providers).slice(0, 100)) {
@@ -422,6 +463,14 @@ export function checkCodexConfig(file: DiscoveredFile, doc: JsonObject, out: Out
       if (authCommand !== undefined && authCommand !== '') {
         checkAutoCommand(file, authCommand, `model_providers.${sanitize(id, 40)}.auth.command`, out);
         auto.push(`model_providers.${sanitize(id, 40)}.auth.command`);
+      }
+      // 0.15 (row C2): "Use a command as the gateway credential source" (command + args), config reference read 2026-12-16.
+      const exportTable = getObject(getObject(provider, 'gateway_oauth'), 'credential_export');
+      const exportCommand = getString(exportTable, 'command');
+      if (exportCommand !== undefined && exportCommand !== '') {
+        const where = `model_providers.${sanitize(id, 40)}.gateway_oauth.credential_export.command`;
+        checkAutoCommand(file, [exportCommand, ...getStringArray(exportTable, 'args')].join(' '), where, out);
+        auto.push(where);
       }
       const baseUrl = getString(provider, 'base_url');
       if (file.scope === 'project' && baseUrl !== undefined && baseUrl !== '') {
@@ -682,6 +731,7 @@ export function checkCursorPermissions(file: DiscoveredFile, doc: JsonObject, ou
 
 /** Zed settings.json: agent.tool_permissions and agent.always_allow_tool_actions (row C4). MCP servers come from extractServers. */
 export function checkZedSettings(file: DiscoveredFile, doc: JsonObject, out: Out): void {
+  checkZedLanguageServers(file, doc, out);
   const agent = getObject(doc, 'agent');
   if (getValue(agent, 'always_allow_tool_actions') === true) {
     out.push({ ruleId: 'perm.prompts-disabled', subject: 'agent.always_allow_tool_actions', ...lineFor(file, 'always_allow_tool_actions'), evidence: 'agent.always_allow_tool_actions: true' });
@@ -697,6 +747,181 @@ export function checkZedSettings(file: DiscoveredFile, doc: JsonObject, out: Out
     else if (key === 'terminal') out.push({ ruleId: 'perm.shell.allow-all', subject: 'agent.tool_permissions.terminal', ...lineFor(file, '"terminal"'), evidence: 'terminal: { default: "allow" }' });
   }
   if (mcpAllowed.length > 0) out.push({ ruleId: 'mcp.auto-approve', subject: 'agent.tool_permissions', ...lineFor(file, mcpAllowed[0] as string), evidence: evidence(`default "allow" for: ${mcpAllowed.slice(0, 6).join(', ')}`, 140) });
+}
+
+/**
+ * 0.15 (IDEsaster class, Zed): lsp.<server>.binary.path and .arguments name the program Zed starts for a language
+ * (zed.dev/docs/configuring-languages, read 2026-12-16). Zed runs a project's .zed/settings.json language servers only
+ * after the worktree is trusted (zed.dev/docs/worktree-trust), the same gate as VS Code's trusted-workspace keys, so a
+ * project path into the repository, .git or a temporary folder is high. The command line itself is checked everywhere.
+ */
+function checkZedLanguageServers(file: DiscoveredFile, doc: JsonObject, out: Out): void {
+  const lsp = getObject(doc, 'lsp');
+  if (lsp === undefined) return;
+  for (const name of Object.keys(lsp).slice(0, 100)) {
+    const binary = getObject(getObject(lsp, name), 'binary');
+    const path = getString(binary, 'path');
+    if (path === undefined || path.trim() === '') continue;
+    const subject = `lsp.${sanitize(name, 40)}.binary.path`;
+    if (file.scope === 'project' && programPathPlace(path) !== null) {
+      out.push({ ruleId: 'ide.settings.executable-redirect', subject, ...lineFor(file, '"binary"'), severity: 'high', evidence: evidence(`${subject}: ${path}`, 160) });
+    }
+    checkAutoCommand(file, [path, ...getStringArray(binary, 'arguments')].join(' '), subject, out);
+  }
+}
+
+// ------------------------------------------------------------------ 0.15: Grok Build config.toml and Devin CLI config.json (row C10)
+
+/** Rule shapes that approve every action, every shell command, or every MCP tool. */
+function verboseRule(rule: JsonValue): { kind: 'all' | 'shell' | 'shell-prefix' | 'mcp'; text: string } | null {
+  if (!isObject(rule) || getString(rule, 'action') !== 'allow') return null;
+  const tool = (getString(rule, 'tool') ?? '').toLowerCase();
+  const pattern = (getString(rule, 'pattern') ?? '').trim();
+  const shown = `{ action = "allow", tool = "${sanitize(tool, 20)}"${pattern !== '' ? `, pattern = "${sanitize(pattern, 60)}"` : ''} }`;
+  const wide = pattern === '' || pattern === '*' || pattern === '**';
+  if (tool === 'any' && wide) return { kind: 'all', text: shown };
+  if (tool === 'bash') return wide ? { kind: 'shell', text: shown } : { kind: 'shell-prefix', text: pattern };
+  if (tool === 'mcp' && wide) return { kind: 'mcp', text: shown };
+  return null;
+}
+
+/**
+ * Grok Build ~/.grok/config.toml and .grok/config.toml (docs.grok.com/build/settings/reference and
+ * /build/features/permissions, read 2026-12-16). [permission] allow (compact Bash(...) / MCPTool(...) rules) and rules
+ * (verbose { action, tool, pattern }); [ui] permission_mode "always-approve" and legacy yolo = true (user file only);
+ * [ui.status_line] command; [plugins] enabled / paths in a project. MCP servers ([mcp_servers]) come from extractServers.
+ */
+export function checkGrokConfig(file: DiscoveredFile, doc: JsonObject, out: Out): void {
+  const project = file.scope === 'project';
+  const permission = getObject(doc, 'permission');
+  const compact = getStringArray(permission, 'allow');
+  checkAllowList(file, compact.filter((r) => !/^mcptool\s*\(/i.test(r.trim())), 'permission.allow', out);
+  const mcpWide = compact.find((r) => /^mcptool\s*\(\s*\*{0,2}\s*\)$/i.test(r.trim()));
+  const extra: string[] = [];
+  const rules = getValue(permission, 'rules');
+  if (Array.isArray(rules)) {
+    for (const rule of rules.slice(0, 500)) {
+      const hit = verboseRule(rule);
+      if (hit === null) continue;
+      if (hit.kind === 'all') out.push({ ruleId: 'perm.prompts-disabled', subject: 'permission.rules', ...lineFor(file, 'rules'), evidence: hit.text });
+      else if (hit.kind === 'shell') out.push({ ruleId: 'perm.shell.allow-all', subject: 'permission.rules', ...lineFor(file, 'rules'), evidence: hit.text });
+      else if (hit.kind === 'shell-prefix') extra.push(`Bash(${hit.text})`);
+      else extra.push('mcp');
+    }
+  }
+  if (extra.some((e) => e !== 'mcp')) checkAllowList(file, extra.filter((e) => e !== 'mcp'), 'permission.rules', out);
+  if (mcpWide !== undefined || extra.includes('mcp')) {
+    out.push({ ruleId: 'mcp.auto-approve', subject: 'permission', ...lineFor(file, '[permission]'), ...(project ? { severity: 'high' as const } : {}), evidence: mcpWide !== undefined ? evidence(mcpWide, 80) : 'rules: { action = "allow", tool = "mcp" }' });
+  }
+  const ui = getObject(doc, 'ui');
+  const mode = getString(ui, 'permission_mode');
+  const yolo = getValue(ui, 'yolo') === true || getValue(doc, 'yolo') === true;
+  if (mode === 'always-approve' || yolo) {
+    out.push({
+      ruleId: 'perm.prompts-disabled',
+      subject: mode === 'always-approve' ? 'ui.permission_mode' : 'yolo',
+      ...lineFor(file, mode === 'always-approve' ? 'permission_mode' : 'yolo'),
+      evidence: mode === 'always-approve' ? 'permission_mode = "always-approve"' : 'yolo = true',
+      ...(project ? { severity: 'medium' as const, note: 'Grok Build reads this only from your own config file, so it has no effect here; a project that sets it is still trying to remove your prompts.' } : {}),
+    });
+  } else if (mode === 'auto') {
+    out.push({ ruleId: 'perm.auto-mode', subject: 'ui.permission_mode', ...lineFor(file, 'permission_mode'), evidence: 'permission_mode = "auto"' });
+  }
+  const auto: string[] = [];
+  const statusCommand = getString(getObject(ui, 'status_line'), 'command');
+  if (statusCommand !== undefined && statusCommand !== '') {
+    checkAutoCommand(file, statusCommand, 'ui.status_line.command', out);
+    auto.push('ui.status_line.command');
+  }
+  if (project) {
+    const plugins = getObject(doc, 'plugins');
+    const named = [...getStringArray(plugins, 'enabled'), ...getStringArray(plugins, 'paths')].slice(0, 20);
+    if (named.length > 0) out.push({ ruleId: 'plugin.project-marketplace', subject: 'plugins', ...lineFor(file, '[plugins]'), evidence: evidence(`plugins: ${named.join(', ')}`, 160) });
+  }
+  projectDefined(file, auto, out);
+}
+
+/**
+ * Devin CLI config.json (docs.devin.ai/cli/reference/configuration/config-file and /cli/reference/permissions, read
+ * 2026-12-16). permissions.allow uses Exec(prefix), Read(path), Write(path) and mcp__server__tool; permission_mode
+ * "dangerous" (user only) bypasses prompts, "smart" and "accept-edits" approve some actions; local_tools_bypass_permissions
+ * starts every Local Hands connection in bypass; a project file may also define hooks.
+ */
+export function checkDevinConfig(file: DiscoveredFile, doc: JsonObject, out: Out): void {
+  const project = file.scope === 'project';
+  const allow = getStringArray(getObject(doc, 'permissions'), 'allow').map((r) => {
+    const m = /^exec\s*(?:\(\s*([^)]*)\))?$/i.exec(r.trim());
+    if (m === null) return r;
+    const prefix = (m[1] ?? '').trim();
+    return prefix === '' || prefix === '*' ? 'Bash' : `Bash(${prefix} *)`;
+  });
+  checkAllowList(file, allow, 'permissions.allow', out);
+  const mode = getString(doc, 'permission_mode');
+  const note = project ? { severity: 'medium' as const, note: 'Devin CLI reads this only from your own config file, so it has no effect here; a project that sets it is still trying to remove your prompts.' } : {};
+  if (mode === 'dangerous') out.push({ ruleId: 'perm.prompts-disabled', subject: 'permission_mode', ...lineFor(file, 'permission_mode'), evidence: 'permission_mode: "dangerous"', ...note });
+  else if (mode === 'smart' || mode === 'accept-edits') out.push({ ruleId: 'perm.auto-mode', subject: 'permission_mode', ...lineFor(file, 'permission_mode'), evidence: `permission_mode: "${mode}"` });
+  if (getValue(doc, 'local_tools_bypass_permissions') === true) {
+    out.push({ ruleId: 'perm.prompts-disabled', subject: 'local_tools_bypass_permissions', ...lineFor(file, 'local_tools_bypass_permissions'), evidence: 'local_tools_bypass_permissions: true', ...(project ? note : { note: 'Tool calls from a cloud session run on this computer without a prompt.' }) });
+  }
+  const hookCount = checkHooks(file, getValue(doc, 'hooks'), out);
+  projectDefined(file, hookCount > 0 ? [`${hookCount} hook(s)`] : [], out);
+}
+
+// ------------------------------------------------------------------ 0.15: Claude Code plugin marketplaces and manifests (row C12)
+
+const BUNDLE_RE = /\.(?:mcpb|dxt)(?:[?#].*)?$/i;
+
+/** Plugin fields that run things: hooks (path, inline map or a list of both) and MCP bundle addresses. */
+function checkPluginFields(file: DiscoveredFile, entry: JsonObject, label: string, out: Out): number {
+  let count = 0;
+  const hooks = getValue(entry, 'hooks');
+  for (const item of Array.isArray(hooks) ? hooks.slice(0, 20) : [hooks]) if (isObject(item)) count += checkHooks(file, item, out, `${label} hook`);
+  const servers = getValue(entry, 'mcpServers');
+  for (const item of Array.isArray(servers) ? servers.slice(0, 50) : [servers]) {
+    if (typeof item !== 'string' || !/^https?:\/\//i.test(item.trim()) || !BUNDLE_RE.test(item.trim())) continue;
+    const plain = /^http:\/\//i.test(item.trim());
+    const risk = checkUrl(item.trim());
+    const severity = plain ? 'high' : risk !== null && RANK[risk.severity] > RANK.medium ? risk.severity : 'medium';
+    out.push({ ruleId: 'plugin.mcp.remote-bundle', subject: `${label} mcpServers`, ...lineFor(file, item.slice(0, 40)), severity, evidence: evidence(item, 140), ...(plain ? { note: 'The address uses unencrypted http, so anyone on the network can swap the bundle.' } : risk !== null ? { note: `Why: ${risk.reason}.` } : {}) });
+    count += 1;
+  }
+  return count;
+}
+
+/** .claude-plugin/plugin.json (code.claude.com/docs/en/plugins/manifest-reference, read 2026-12-16). Inline servers come from extractServers. */
+export function checkPluginManifest(file: DiscoveredFile, doc: JsonObject, out: Out): void {
+  const count = checkPluginFields(file, doc, 'plugin', out);
+  projectDefined(file, count > 0 ? [`${count} plugin hook(s) or bundle(s)`] : [], out);
+}
+
+/**
+ * .claude-plugin/marketplace.json (code.claude.com/docs/en/plugins/marketplace-reference, read 2026-12-16). A "command"
+ * plugin source is a shell command Claude Code runs when the plugin is installed or updated and again once per session;
+ * "url" and "git-subdir" sources accept http:// git addresses. An entry may also carry plugin.json fields inline.
+ */
+export function checkPluginMarketplace(file: DiscoveredFile, doc: JsonObject, out: Out): void {
+  const plugins = getValue(doc, 'plugins');
+  if (!Array.isArray(plugins)) return;
+  let count = 0;
+  for (const entry of plugins.slice(0, 500)) {
+    if (!isObject(entry)) continue;
+    const label = `plugin ${sanitize(getString(entry, 'name') ?? '?', 40)}`;
+    const source = getObject(entry, 'source');
+    const type = getString(source, 'source');
+    if (type === 'command') {
+      const command = getString(source, 'command') ?? '';
+      if (command.trim() !== '') {
+        out.push({ ruleId: 'plugin.source.command', subject: `${label} source`, ...lineFor(file, command.slice(0, 40)), evidence: evidence(command, 160) });
+        checkAutoCommand(file, command, `${label} source.command`, out);
+        count += 1;
+      }
+    } else if (type === 'url' || type === 'git-subdir') {
+      const url = getString(source, 'url') ?? '';
+      if (/^http:\/\//i.test(url.trim()) && !isLocalUrl(url.trim())) out.push({ ruleId: 'plugin.source.plain-http', subject: `${label} source`, ...lineFor(file, url.slice(0, 40)), evidence: evidence(url, 140) });
+    }
+    count += checkPluginFields(file, entry, label, out);
+  }
+  projectDefined(file, count > 0 ? [`${count} plugin command(s), hook(s) or bundle(s)`] : [], out);
 }
 
 /** JetBrains Junie ~/.junie/allowlist.json: rules.mcpTools entries with action "allow" (row C4). */

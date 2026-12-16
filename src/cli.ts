@@ -12,6 +12,7 @@ import { compareLevels } from './levels.ts';
 import { discover, displayPath, type LocationOptions, type Locations, resolveLocations } from './agents/discover.ts';
 import { applyIgnore, IGNORE_FILE, type IgnoreLoad, readIgnore } from './ignore.ts';
 import { hookConfig, hookNeedsEngine, hookNeedsPackageList, runClaudePreToolUse } from './hook/claude.ts';
+import { envFailOpen } from './hook/env-guard.ts';
 import { runClaudeConfigChange, runClaudeSessionStart } from './hook/session.ts';
 import { runMcpServer } from './mcp/server.ts';
 import { MSG } from './messages.ts';
@@ -370,7 +371,7 @@ async function cmdHook(parsed: Parsed, io: Io): Promise<number> {
     return EXIT.ok;
   }
   if (sub !== 'claude-pretooluse') throw new UsageError(MSG.unknownCommand(`hook ${sanitize(sub ?? '', 40)}`));
-  const failOpen = parsed.flags.has('--fail-open') || io.env['SAFETYCATCH_AGENT_HOOK_FAIL_OPEN'] === '1';
+  const failOpen = parsed.flags.has('--fail-open') || envFailOpen(io.env, io.cwd);
   const options = { failOpen, onHigh: oneOf(parsed, '--on-high', ['deny', 'ask'] as const, 'deny'), onMedium: oneOf(parsed, '--on-medium', ['ask', 'allow'] as const, 'ask') };
   let text: string;
   try {
@@ -434,7 +435,7 @@ export async function main(argv: readonly string[], io: Io): Promise<number> {
         throw new UsageError(MSG.unknownCommand(sanitize(command, 40)));
     }
   } catch (err) {
-    const failOpen = argv.includes('--fail-open') || io.env['SAFETYCATCH_AGENT_HOOK_FAIL_OPEN'] === '1';
+    const failOpen = argv.includes('--fail-open') || envFailOpen(io.env, io.cwd);
     if (err instanceof UsageError) {
       io.stderr(`${err.message}\n`);
       // A mis-configured hook must not silently allow shell commands.

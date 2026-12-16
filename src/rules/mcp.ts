@@ -160,6 +160,20 @@ function collect(map: JsonObject | undefined, file: DiscoveredFile, out: McpServ
 export function extractServers(file: DiscoveredFile, doc: JsonObject): McpServer[] {
   const out: McpServer[] = [];
   collect(getObject(doc, 'mcpServers'), file, out);
+  if (file.kind === 'plugin-manifest' || file.kind === 'plugin-marketplace') {
+    // 0.15 (row C12): plugin.json "mcpServers" may be a list mixing inline maps and file or bundle paths, and a
+    // marketplace entry may carry the same field inline for its plugin.
+    const holders: Array<{ value: unknown; context?: string }> = [];
+    if (file.kind === 'plugin-manifest') holders.push({ value: getValue(doc, 'mcpServers') });
+    const plugins = getValue(doc, 'plugins');
+    if (file.kind === 'plugin-marketplace' && Array.isArray(plugins)) {
+      for (const entry of plugins.slice(0, 500)) if (isObject(entry)) holders.push({ value: getValue(entry, 'mcpServers'), context: `plugin ${sanitize(getString(entry, 'name') ?? '?', 40)}` });
+    }
+    for (const { value, context } of holders) {
+      if (Array.isArray(value)) for (const item of value.slice(0, 50)) collect(isObject(item) ? item : undefined, file, out, context);
+      else if (context !== undefined && isObject(value)) collect(value, file, out, context);
+    }
+  }
   collect(getObject(doc, 'mcp_servers'), file, out); // Codex CLI config.toml
   if (file.spec.startsWith('vscode.') && file.kind === 'mcp') collect(getObject(doc, 'servers'), file, out);
   if (file.agent === 'zed') {
@@ -549,7 +563,9 @@ export function checkServer(s: McpServer): RawFinding[] {
     }
     if (ref !== null && !ref.pinned) {
       if (ref.remote) add('mcp.runner.remote-source', { evidence: summary, note: `It is fetched by ${ref.runner} from ${evidence(ref.spec, 80)}.` });
-      else add('mcp.runner.unpinned', { evidence: summary, note: `${ref.runner} resolves "${evidence(ref.spec, 80)}" to the newest matching release at every start.` });
+      // 0.15 (second-audit false alarms): vendor READMEs tell people to add "npx -y <package>" to their own settings, so
+      // in user scope this is low; in a project file it stays medium.
+      else add('mcp.runner.unpinned', { evidence: summary, note: `${ref.runner} resolves "${evidence(ref.spec, 80)}" to the newest matching release at every start.`, ...(s.scope === 'user' ? { severity: 'low' as const } : {}) });
     }
     const danger = checkCommand(launch.inline ?? full) ?? checkCommand(full);
     if (danger !== null) add('mcp.command.dangerous', { severity: danger.severity, evidence: summary, note: `Why: ${danger.reason}.` });

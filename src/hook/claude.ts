@@ -189,6 +189,13 @@ function inspectToolCall(toolName: string, input: JsonObject): HookFinding[] {
     // 0.14 (round-4 G1): Grep prints matching lines, so it reads files just as Read does.
     return checkPathSearch(getString(input, 'path') ?? '', getString(input, 'glob') ?? '').map((h) => finding(h.ruleId, { note: h.note, evidence: h.evidence }));
   }
+  if (toolName === 'Glob') {
+    // 0.15: Glob lists file names, not contents. A pattern that reaches a credential folder still maps where the keys
+    // are, so it asks (medium) instead of being denied.
+    return checkPathSearch(getString(input, 'path') ?? '', getString(input, 'pattern') ?? '').map((h) =>
+      finding(h.ruleId, { severity: 'medium', note: `${h.note ?? ''} Glob lists only file names, so this asks instead of blocking.`.trim(), evidence: h.evidence }),
+    );
+  }
   if (WRITE_TOOLS.has(toolName)) {
     const path = getString(input, 'file_path') ?? getString(input, 'notebook_path') ?? '';
     const out = checkPathWrite(path).map((h) => finding(h.ruleId, { note: h.note, evidence: h.evidence }));
@@ -350,7 +357,7 @@ export function hookConfig(base: string, compat = false): unknown {
   return {
     hooks: {
       PreToolUse: [
-        { matcher: 'Bash|PowerShell|Read|Grep|Write|Edit|MultiEdit|NotebookEdit|WebFetch|WebSearch', hooks: [handler] },
+        { matcher: 'Bash|PowerShell|Read|Grep|Glob|Write|Edit|MultiEdit|NotebookEdit|WebFetch|WebSearch', hooks: [handler] },
         { matcher: 'mcp__.*', hooks: [handler] },
       ],
       // Both fail open: they report and protect settings reloads, they never stop a session.

@@ -44,7 +44,10 @@ export type FileKind =
   | 'vscode-tasks' // .vscode/tasks.json and .zed/tasks.json (tasks that can run when the folder opens)
   | 'devcontainer' // 0.13: devcontainer.json (initializeCommand runs on the host before the container exists)
   | 'dotenv' // 0.13: project .env files, read for key names only (values are never kept or shown, except an endpoint's host)
-  | 'ide-settings'; // 0.14: editor project files that name programs to run (JetBrains .idea/workspace.xml; only PATH_TO_GIT is read)
+  | 'ide-settings' // 0.14: editor project files that name programs to run (JetBrains .idea/workspace.xml; only PATH_TO_GIT is read)
+  | 'vscode-workspace' // 0.15: *.code-workspace (settings and tasks blocks, read like .vscode/settings.json and tasks.json)
+  | 'plugin-marketplace' // 0.15: Claude Code .claude-plugin/marketplace.json (plugin sources, inline plugin fields)
+  | 'plugin-manifest'; // 0.15: Claude Code .claude-plugin/plugin.json (hooks, MCP servers and MCP bundles)
 
 export type FileFormat = 'json' | 'toml' | 'yaml' | 'markdown' | 'text';
 

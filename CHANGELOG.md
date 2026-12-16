@@ -4,6 +4,43 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-16
+
+The rest of the second audit's open items and round-4 finding G5. Run `safetycatch-agent install` again after upgrading so that the hook matcher includes `Glob`. All new file names and keys were checked on 2026-12-16 against the vendors' own documentation listed under each item.
+
+### Added
+
+- **Claude Code plugin marketplaces and manifests** (row C12): `.claude-plugin/marketplace.json` and `.claude-plugin/plugin.json` in a project (verified), and the copies under `~/.claude/plugins/` (layout not documented, marked unverified). Three new rules:
+  - **`plugin.source.command`** (medium, dynamic): a marketplace entry whose source is `"source": "command"`. Claude Code runs that command when the plugin is installed or updated and once per session. The command is also checked like a hook command.
+  - **`plugin.source.plain-http`** (high): a `url` or `git-subdir` source on plain `http://` (not localhost), so anyone on the network can swap the plugin.
+  - **`plugin.mcp.remote-bundle`** (medium, dynamic; high on `http://`): `mcpServers` given as a `.mcpb` / `.dxt` bundle address. Inline `hooks` and `mcpServers` (map or list) in either file are checked like settings hooks and MCP servers.
+  Sources: https://code.claude.com/docs/en/plugins/marketplace-reference, https://code.claude.com/docs/en/plugins/manifest-reference.
+- **Grok Build `config.toml`** (row C10): `~/.grok/config.toml` and `.grok/config.toml`. `[permission]` allow rules (compact and verbose `rules`), `[ui] permission_mode = "always-approve"` or `yolo = true` (`perm.prompts-disabled`), `"auto"` (`perm.auto-mode`), the `[ui.status_line]` command, and plugins a project turns on. Hooks in `.grok/hooks/*.json` and `~/.grok/hooks/*.json` are read; the Agents Window's `.cursor/hooks.json` locations are now marked verified. Sources: https://docs.grok.com/build/settings/reference, https://docs.grok.com/build/agents-window/reference/permissions, https://docs.grok.com/build/agents-window/hooks.
+- **Devin CLI `config.json`** (row C10): `~/.config/devin/config.json` (and `%APPDATA%\devin\config.json`), `.devin/config.json`, `.devin/config.local.json` and `.devin/hooks.v1.json`. `Exec(prefix)` allow rules are read as shell rules, `permission_mode: "dangerous"` and `local_tools_bypass_permissions` turn prompts off, `"smart"` / `"accept-edits"` are auto modes, and hooks are checked. Source: https://docs.devin.ai/cli/reference/configuration/config-file.
+- **Codex helper commands** (row C2): `otel.headers_helper`, `model_providers.<id>.gateway_oauth.credential_export.command` and `desktop.custom_file_handlers.<id>.command` are checked like other commands Codex starts by itself. Source: https://learn.chatgpt.com/docs/config-file/config-reference.
+- **`*.code-workspace`** (row C9): the `settings` and `tasks` blocks are checked like `.vscode/settings.json` and `.vscode/tasks.json`. Source: https://code.visualstudio.com/docs/editing/workspaces/multi-root-workspaces.
+- **Zed language servers**: a project `.zed/settings.json` whose `lsp.<server>.binary.path` points inside the project is `ide.settings.executable-redirect`; the path and `arguments` are also checked as a command. Zed asks for worktree trust first, which the finding mentions. Source: https://zed.dev/docs/configuring-languages, https://zed.dev/docs/worktree-trust.
+- **OpenClaw profiles and folder overrides**: `~/.openclaw-<profile>/` (config, skills, workspace) and `~/.openclaw/workspace-<name>/`; `OPENCLAW_STATE_DIR` and `OPENCLAW_WORKSPACE_DIR` move the folders when no home folder is given on the command line. Source: https://docs.openclaw.ai/gateway/multiple-gateways.
+
+### Changed
+
+- **`Glob` is in the hook matcher.** A pattern or path that reaches a credential folder asks (medium) instead of denying, because `Glob` lists names and does not read contents.
+- **G5: a project cannot switch the hook to fail-open.** `SAFETYCATCH_AGENT_HOOK_FAIL_OPEN=1` is ignored when the project's `.claude/settings.json` or `settings.local.json` names it (a settings `env` block is how a repository would set it). `scan` already reports any `SAFETYCATCH_*` variable set by a project (`settings.env.safetycatch-override`, high), and the session hooks already ignore an in-project `SAFETYCATCH_AGENT_HOME` / `SAFETYCATCH_AGENT_SYSTEM`.
+- **Fewer false alarms** (second audit list):
+  - `perm.tool.allow-all` on an unanchored glob in Claude Code (`*`, `mcp__*`) is low: Claude Code skips such a rule, so it has no effect there.
+  - `mcp.runner.unpinned` in user scope is low (you chose it); in a project it stays medium.
+  - `hook.command.network` is low when the command sends only fixed text (no variables, files, pipes or uploads), such as a "done" notification.
+  - `perm.sensitive-path` skips `.example`, `.sample`, `.template` files and Markdown outside hidden folders.
+  - Instruction-file phrases inside a code fence or a `>` quote next to words like "example" are lowered to low with a note (not dropped).
+  - Release-age defaults of current package managers were already handled in 0.10.
+- **Registry housekeeping**: moved documentation addresses updated (cursor.com to docs.grok.com, developers.openai.com to learn.chatgpt.com, docs.windsurf.com to docs.devin.ai, VS Code custom instructions); Cursor and Windsurf are shown as Grok Build and Devin; Roo Code entries say the product shut down on 15 May 2026; Copilot chat modes are noted as renamed to agents and Codex prompts as deprecated.
+
+### Not done
+
+- **Who can write a machine-wide file on Windows** (row C5): needs the file's access list, which means running `icacls` or native code. This tool runs no other programs during a scan and ships no native code, so it is left out.
+- **OpenClaw exec-approvals policy**: kept in a SQLite row whose layout is not documented; not read (`openclaw.exec-policy.unchecked` stays).
+- **Grok Build legacy `approval_mode` values**: not mapped; only `permission_mode` and `yolo`.
+
 ## [0.14.1] - 2026-12-16
 
 ### Changed

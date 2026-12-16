@@ -23,7 +23,7 @@ The snippet looks like this (the command is the path of the script that printed 
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|Read|Grep|Write|Edit|MultiEdit|NotebookEdit|WebFetch|WebSearch",
+        "matcher": "Bash|PowerShell|Read|Grep|Glob|Write|Edit|MultiEdit|NotebookEdit|WebFetch|WebSearch",
         "hooks": [{ "type": "command", "command": "node \"/path/to/dist/safetycatch-agent.mjs\" hook claude-pretooluse", "timeout": 15, "onFailure": "block" }]
       },
       {
@@ -144,7 +144,7 @@ The malicious package list (0.8.0, a 5.4 MB chunk) is loaded only for commands t
 - **Static.** The command text is analysed, not executed: variables built at run time, encodings the engine does not decode, aliases and scripts written to disk and run later are not seen.
 - **Only the tools in the matcher.** Sub-agents, plugins and MCP servers that act outside Claude Code's tools are not covered.
 - **The hook can be removed.** Anything that can edit your settings can delete the hook. The hook blocks the agent from doing so through `Write`, `Edit` and common shell forms, and `safetycatch-agent verify` / `safetycatch-agent watch` report a changed settings file, but this is detection, not prevention. With the ConfigChange hook installed, a mid-session change that takes `hook claude-pretooluse` out of a settings file that had it at session start is held back like a dangerous change (`safetycatch.hook-removed`) and reported at the next start. Since 0.14.0 the same applies to deleting such a file (if Claude Code reports the deletion, which is not documented), to narrowing the hook's matcher so that `Bash`, `PowerShell`, `Read`, `Write`, `Edit` or MCP tools are no longer covered, and to `disableAllHooks` in any settings file while the hook is registered elsewhere. The edited file still takes effect in the next session.
-- **Search and MCP tools.** `Grep` searches that reach credential folders are treated like reading them (since 0.14.0); `Glob` is not in the matcher because it only lists names. MCP tools' path arguments and process tools' input are checked by argument name, so a server that uses unusual argument names is not covered.
+- **Search and MCP tools.** `Grep` searches that reach credential folders are treated like reading them (since 0.14.0); `Glob` patterns that reach them ask instead (since 0.15.0), because Glob only lists names. MCP tools' path arguments and process tools' input are checked by argument name, so a server that uses unusual argument names is not covered.
 - **Hooks do not run everywhere.** `disableAllHooks`, `--bare` and safe mode switch user hooks off; a project file that sets `disableAllHooks` is reported by `safetycatch-agent scan` (`settings.hooks-disabled`).
 - **Time of check versus time of use.** The command that is checked is the command Claude Code runs, but files it refers to can change between the check and the run.
 - **English patterns.** Prompt-injection phrasing in other languages is not recognised yet.

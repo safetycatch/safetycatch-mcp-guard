@@ -47,14 +47,17 @@ const CC_SETTINGS = 'https://code.claude.com/docs/en/settings';
 const CC_MCP = 'https://code.claude.com/docs/en/mcp';
 const CC_HOOKS = 'https://code.claude.com/docs/en/hooks';
 const CLAUDE_DESKTOP = 'https://modelcontextprotocol.io/docs/develop/connect-local-servers';
-const CURSOR_MCP = 'https://cursor.com/docs/context/mcp';
-const CURSOR_RULES = 'https://cursor.com/docs/context/rules';
+// 0.15: documentation hosts re-checked on 2026-12-16. cursor.com/docs redirects to docs.grok.com/build (Grok Build,
+// formerly Cursor), developers.openai.com/codex to learn.chatgpt.com/docs, docs.devin.ai/desktop/cascade/* to
+// docs.devin.ai/desktop/devin-local/customizations; the VS Code instructions page moved under agent-customization.
+const CURSOR_MCP = 'https://docs.grok.com/build/agents-window/mcp';
+const CURSOR_RULES = 'https://docs.grok.com/build/agents-window/rules';
 const VSCODE_MCP = 'https://code.visualstudio.com/docs/agents/reference/mcp-configuration';
-const VSCODE_INSTRUCTIONS = 'https://code.visualstudio.com/docs/copilot/customization/custom-instructions';
-const WINDSURF_MCP = 'https://docs.devin.ai/desktop/cascade/mcp';
-const WINDSURF_RULES = 'https://docs.devin.ai/desktop/cascade/memories';
+const VSCODE_INSTRUCTIONS = 'https://code.visualstudio.com/docs/agent-customization/custom-instructions';
+const WINDSURF_MCP = 'https://docs.devin.ai/desktop/devin-local/customizations';
+const WINDSURF_RULES = 'https://docs.devin.ai/desktop/devin-local/customizations';
 const GEMINI = 'https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md';
-const CODEX = 'https://developers.openai.com/codex/config-reference';
+const CODEX = 'https://learn.chatgpt.com/docs/config-file/config-reference';
 const KIRO = 'https://kiro.dev/docs/reference/cli-commands/';
 const OPENCODE_CONFIG = 'https://opencode.ai/docs/config/';
 const OPENCODE_INSTRUCTIONS = 'https://opencode.ai/docs/instructions';
@@ -62,7 +65,15 @@ const OPENCODE_AGENTS = 'https://opencode.ai/docs/agents';
 const OPENCODE_PLUGINS = 'https://opencode.ai/docs/plugins';
 const UNVERIFIED = 'unverified';
 const CC_MANAGED = 'https://code.claude.com/docs/en/settings#settings-files';
-const GROK_PERMS = 'https://docs.grok.com/build/agent/permissions';
+const GROK_PERMS = 'https://docs.grok.com/build/agents-window/reference/permissions';
+const GROK_HOOKS = 'https://docs.grok.com/build/agents-window/hooks';
+const GROK_SETTINGS = 'https://docs.grok.com/build/settings/reference';
+const DEVIN_CONFIG = 'https://docs.devin.ai/cli/reference/configuration/config-file';
+const DEVIN_HOOKS = 'https://docs.devin.ai/cli/extensibility/hooks/overview';
+const CC_MARKETPLACE = 'https://code.claude.com/docs/en/plugins/marketplace-reference';
+const CC_MANIFEST = 'https://code.claude.com/docs/en/plugins/manifest-reference';
+const OPENCLAW_PROFILES = 'https://docs.openclaw.ai/gateway/multiple-gateways';
+const VSCODE_WORKSPACE = 'https://code.visualstudio.com/docs/editing/workspaces/multi-root-workspaces';
 const ZED_AGENT = 'https://zed.dev/docs/ai/agent-settings';
 const ZED_TASKS = 'https://zed.dev/docs/tasks';
 const DEVCONTAINER = 'https://containers.dev/implementors/json_reference/';
@@ -111,6 +122,12 @@ export const FILE_SPECS: readonly FileSpec[] = [
   { id: 'claude.project.agents', agent: 'claude-code', scope: 'project', base: 'project', pattern: '.claude/agents/**/*.md', kind: 'agent-def', format: 'markdown', verified: true, source: CC_DIR },
   { id: 'claude.project.output-styles', agent: 'claude-code', scope: 'project', base: 'project', pattern: '.claude/output-styles/*.md', kind: 'rules', format: 'markdown', verified: true, source: CC_DIR },
   { id: 'claude.project.workflows', agent: 'claude-code', scope: 'project', base: 'project', pattern: '.claude/workflows/*.js', kind: 'script', format: 'text', verified: true, source: CC_DIR },
+  // 0.15 (second audit row C12): plugin marketplaces and plugin manifests. A repository can be a marketplace; a "command"
+  // plugin source runs a command at install and again once per session, plugin.json brings hooks and MCP servers.
+  { id: 'claude.project.plugin-marketplace', agent: 'claude-code', scope: 'project', base: 'project', pattern: '.claude-plugin/marketplace.json', kind: 'plugin-marketplace', format: 'json', verified: true, source: CC_MARKETPLACE },
+  { id: 'claude.project.plugin-manifest', agent: 'claude-code', scope: 'project', base: 'project', pattern: '.claude-plugin/plugin.json', kind: 'plugin-manifest', format: 'json', verified: true, source: CC_MANIFEST },
+  { id: 'claude.user.plugin-marketplaces', agent: 'claude-code', scope: 'user', base: 'home', pattern: '.claude/plugins/**/.claude-plugin/marketplace.json', kind: 'plugin-marketplace', format: 'json', verified: false, source: CC_MARKETPLACE, maxDepth: 7, note: 'Marketplaces you added; the cache layout under ~/.claude/plugins is not documented.' },
+  { id: 'claude.user.plugin-manifests', agent: 'claude-code', scope: 'user', base: 'home', pattern: '.claude/plugins/**/.claude-plugin/plugin.json', kind: 'plugin-manifest', format: 'json', verified: false, source: CC_MANIFEST, maxDepth: 8, note: 'Installed plugins; the cache layout is not documented.' },
   // ------------------------------------------------------------ Claude Desktop
   { id: 'claude-desktop.config', agent: 'claude-desktop', scope: 'user', base: 'appdata', pattern: 'Claude/claude_desktop_config.json', kind: 'mcp', format: 'json', verified: true, source: CLAUDE_DESKTOP },
   { id: 'claude-desktop.config-msix', agent: 'claude-desktop', scope: 'user', base: 'home', pattern: 'AppData/Local/Packages/Claude_*/LocalCache/Roaming/Claude/claude_desktop_config.json', kind: 'mcp', format: 'json', verified: false, source: UNVERIFIED, note: 'Windows Store (MSIX) install location.' },
@@ -127,8 +144,8 @@ export const FILE_SPECS: readonly FileSpec[] = [
   { id: 'cursor.project.rules', agent: 'cursor', scope: 'project', base: 'project', pattern: '.cursor/rules/**/*.mdc', kind: 'rules', format: 'markdown', verified: true, source: CURSOR_RULES },
   { id: 'cursor.project.rules-md', agent: 'cursor', scope: 'project', base: 'project', pattern: '.cursor/rules/**/*.md', kind: 'rules', format: 'markdown', verified: false, source: CURSOR_RULES, note: 'The docs say plain .md files in .cursor/rules are ignored; scanned anyway because other tools may read them.' },
   { id: 'cursor.project.legacy-rules', agent: 'cursor', scope: 'project', base: 'project', pattern: '.cursorrules', kind: 'rules', format: 'markdown', verified: false, source: UNVERIFIED, note: 'Legacy single rules file.' },
-  { id: 'cursor.user.hooks', agent: 'cursor', scope: 'user', base: 'home', pattern: '.cursor/hooks.json', kind: 'hooks', format: 'json', verified: false, source: UNVERIFIED },
-  { id: 'cursor.project.hooks', agent: 'cursor', scope: 'project', base: 'project', pattern: '.cursor/hooks.json', kind: 'hooks', format: 'json', verified: false, source: UNVERIFIED },
+  { id: 'cursor.user.hooks', agent: 'cursor', scope: 'user', base: 'home', pattern: '.cursor/hooks.json', kind: 'hooks', format: 'json', verified: true, source: GROK_HOOKS },
+  { id: 'cursor.project.hooks', agent: 'cursor', scope: 'project', base: 'project', pattern: '.cursor/hooks.json', kind: 'hooks', format: 'json', verified: true, source: GROK_HOOKS, note: 'Agents Window hooks; project hooks run without a separate trust step.' },
   { id: 'cursor.user.cli-config', agent: 'cursor', scope: 'user', base: 'home', pattern: '.cursor/cli-config.json', kind: 'settings', format: 'json', verified: false, source: UNVERIFIED },
   { id: 'cursor.project.cli-config', agent: 'cursor', scope: 'project', base: 'project', pattern: '.cursor/cli.json', kind: 'settings', format: 'json', verified: false, source: UNVERIFIED },
   { id: 'cursor.project.commands', agent: 'cursor', scope: 'project', base: 'project', pattern: '.cursor/commands/*.md', kind: 'command', format: 'markdown', verified: false, source: UNVERIFIED },
@@ -143,7 +160,7 @@ export const FILE_SPECS: readonly FileSpec[] = [
   { id: 'copilot.project.instruction-files', agent: 'vscode', scope: 'project', base: 'project', pattern: '.github/instructions/**/*.md', kind: 'rules', format: 'markdown', verified: true, source: VSCODE_INSTRUCTIONS },
   { id: 'copilot.project.prompts', agent: 'vscode', scope: 'project', base: 'project', pattern: '.github/prompts/*.md', kind: 'command', format: 'markdown', verified: false, source: UNVERIFIED },
   { id: 'copilot.project.agents', agent: 'vscode', scope: 'project', base: 'project', pattern: '.github/agents/*.md', kind: 'agent-def', format: 'markdown', verified: false, source: UNVERIFIED },
-  { id: 'copilot.project.chatmodes', agent: 'vscode', scope: 'project', base: 'project', pattern: '.github/chatmodes/*.md', kind: 'agent-def', format: 'markdown', verified: false, source: UNVERIFIED },
+  { id: 'copilot.project.chatmodes', agent: 'vscode', scope: 'project', base: 'project', pattern: '.github/chatmodes/*.md', kind: 'agent-def', format: 'markdown', verified: false, source: UNVERIFIED, note: 'Legacy name: chat modes were renamed to custom agents (.github/agents).' },
   { id: 'copilot.project.hooks', agent: 'vscode', scope: 'project', base: 'project', pattern: '.github/hooks/*.json', kind: 'hooks', format: 'json', verified: false, source: UNVERIFIED, note: 'Copilot hook files ("bash" and "powershell" command keys); location and keys not re-verified.' },
   { id: 'copilot.user.hooks', agent: 'vscode', scope: 'user', base: 'home', pattern: '.copilot/hooks/*.json', kind: 'hooks', format: 'json', verified: false, source: UNVERIFIED },
   { id: 'copilot.project.skills', agent: 'vscode', scope: 'project', base: 'project', pattern: '.github/skills/*/SKILL.md', kind: 'skill', format: 'markdown', verified: false, source: UNVERIFIED },
@@ -179,7 +196,7 @@ export const FILE_SPECS: readonly FileSpec[] = [
   { id: 'codex.user.agents-md', agent: 'codex-cli', scope: 'user', base: 'home', pattern: '.codex/AGENTS.md', kind: 'instructions', format: 'markdown', verified: false, source: UNVERIFIED },
   { id: 'codex.user.hooks', agent: 'codex-cli', scope: 'user', base: 'home', pattern: '.codex/hooks.json', kind: 'hooks', format: 'json', verified: false, source: CODEX, note: 'The config reference mentions hooks.json; its location is assumed.' },
   { id: 'codex.project.hooks', agent: 'codex-cli', scope: 'project', base: 'project', pattern: '.codex/hooks.json', kind: 'hooks', format: 'json', verified: false, source: CODEX },
-  { id: 'codex.user.prompts', agent: 'codex-cli', scope: 'user', base: 'home', pattern: '.codex/prompts/*.md', kind: 'command', format: 'markdown', verified: false, source: UNVERIFIED },
+  { id: 'codex.user.prompts', agent: 'codex-cli', scope: 'user', base: 'home', pattern: '.codex/prompts/*.md', kind: 'command', format: 'markdown', verified: false, source: UNVERIFIED, note: 'Deprecated by Codex in favour of skills; still read by older versions.' },
   { id: 'codex.user.skills', agent: 'codex-cli', scope: 'user', base: 'home', pattern: '.codex/skills/*/SKILL.md', kind: 'skill', format: 'markdown', verified: false, source: UNVERIFIED },
   { id: 'codex.project.skills', agent: 'codex-cli', scope: 'project', base: 'project', pattern: '.codex/skills/*/SKILL.md', kind: 'skill', format: 'markdown', verified: false, source: UNVERIFIED },
   // ------------------------------------------------------------ Kiro CLI / Amazon Q Developer CLI
@@ -206,7 +223,7 @@ export const FILE_SPECS: readonly FileSpec[] = [
   { id: 'opencode.project.plugins.js', agent: 'opencode', scope: 'project', base: 'project', pattern: '.opencode/plugins/*.js', kind: 'script', format: 'text', verified: true, source: OPENCODE_PLUGINS },
   { id: 'opencode.project.plugins.ts', agent: 'opencode', scope: 'project', base: 'project', pattern: '.opencode/plugins/*.ts', kind: 'script', format: 'text', verified: true, source: OPENCODE_PLUGINS },
   // ------------------------------------------------------------ other agents (all unverified)
-  { id: 'roo.project.mcp', agent: 'other', scope: 'project', base: 'project', pattern: '.roo/mcp.json', kind: 'mcp', format: 'json', verified: false, source: UNVERIFIED, note: 'Roo Code.' },
+  { id: 'roo.project.mcp', agent: 'other', scope: 'project', base: 'project', pattern: '.roo/mcp.json', kind: 'mcp', format: 'json', verified: false, source: UNVERIFIED, note: 'Roo Code (legacy: the extension was shut down on 15 May 2026; documentation kept at roocodeinc.github.io/Roo-Code).' },
   { id: 'roo.project.rules', agent: 'other', scope: 'project', base: 'project', pattern: '.roo/rules/**/*.md', kind: 'rules', format: 'markdown', verified: false, source: UNVERIFIED, note: 'Roo Code.' },
   { id: 'roo.project.roorules', agent: 'other', scope: 'project', base: 'project', pattern: '.roorules', kind: 'rules', format: 'markdown', verified: false, source: UNVERIFIED, note: 'Roo Code.' },
   { id: 'cline.project.rules-file', agent: 'other', scope: 'project', base: 'project', pattern: '.clinerules', kind: 'rules', format: 'markdown', verified: false, source: UNVERIFIED, note: 'Cline.' },
@@ -238,14 +255,34 @@ export const FILE_SPECS: readonly FileSpec[] = [
   { id: 'system.codex.config', agent: 'codex-cli', scope: 'user', base: 'system', platforms: ['linux'], pattern: 'codex/config.toml', kind: 'settings', format: 'toml', verified: true, source: CODEX },
   { id: 'system.codex.hooks', agent: 'codex-cli', scope: 'user', base: 'system', platforms: ['linux'], pattern: 'codex/hooks.json', kind: 'hooks', format: 'json', verified: true, source: CODEX },
   { id: 'system.codex.hooks-win', agent: 'codex-cli', scope: 'user', base: 'system', platforms: ['win32'], pattern: 'OpenAI/Codex/hooks.json', kind: 'hooks', format: 'json', verified: true, source: CODEX },
-  { id: 'system.cursor.hooks', agent: 'cursor', scope: 'user', base: 'system', platforms: ['win32'], pattern: 'Cursor/hooks.json', kind: 'hooks', format: 'json', verified: true, source: 'https://docs.grok.com/build/agent/hooks' },
+  { id: 'system.cursor.hooks', agent: 'cursor', scope: 'user', base: 'system', platforms: ['win32'], pattern: 'Cursor/hooks.json', kind: 'hooks', format: 'json', verified: true, source: GROK_HOOKS },
   // ------------------------------------------------------------ 0.14: OpenClaw (docs read 2026-12-16). openclaw.json is JSON5.
-  // Named profiles (~/.openclaw-<profile>) and OPENCLAW_WORKSPACE_DIR / OPENCLAW_STATE_DIR overrides are not followed.
+  // 0.15: named profiles (~/.openclaw-<profile>, workspaces ~/.openclaw-<profile>/workspace or ~/.openclaw/workspace-<profile>)
+  // are read too, and OPENCLAW_STATE_DIR / OPENCLAW_WORKSPACE_DIR are followed (src/agents/discover.ts).
   { id: 'openclaw.user.config', agent: 'openclaw', scope: 'user', base: 'home', pattern: '.openclaw/openclaw.json', kind: 'settings', format: 'json', verified: true, source: OPENCLAW_SKILLS, note: 'JSON5. Host command approvals live in state/openclaw.sqlite, which is not read.' },
   { id: 'openclaw.user.skills', agent: 'openclaw', scope: 'user', base: 'home', pattern: '.openclaw/skills/*/SKILL.md', kind: 'skill', format: 'markdown', verified: true, source: OPENCLAW_SKILLS, note: 'Managed skills.' },
   { id: 'openclaw.workspace.skills', agent: 'openclaw', scope: 'user', base: 'home', pattern: '.openclaw/workspace/skills/*/SKILL.md', kind: 'skill', format: 'markdown', verified: true, source: OPENCLAW_WORKSPACE, note: 'Skills of the default workspace; they take precedence over every other skill folder.' },
   { id: 'openclaw.workspace.agents-md', agent: 'openclaw', scope: 'user', base: 'home', pattern: '.openclaw/workspace/AGENTS.md', kind: 'instructions', format: 'markdown', verified: true, source: OPENCLAW_WORKSPACE },
-  { id: 'system.cursor.hooks-linux', agent: 'cursor', scope: 'user', base: 'system', platforms: ['linux'], pattern: 'cursor/hooks.json', kind: 'hooks', format: 'json', verified: true, source: 'https://docs.grok.com/build/agent/hooks' },
+  { id: 'openclaw.profile.config', agent: 'openclaw', scope: 'user', base: 'home', pattern: '.openclaw-*/openclaw.json', kind: 'settings', format: 'json', verified: true, source: OPENCLAW_PROFILES, note: 'Named profile (openclaw --profile <name>): its own state folder ~/.openclaw-<name>.' },
+  { id: 'openclaw.profile.skills', agent: 'openclaw', scope: 'user', base: 'home', pattern: '.openclaw-*/skills/*/SKILL.md', kind: 'skill', format: 'markdown', verified: true, source: OPENCLAW_PROFILES },
+  { id: 'openclaw.profile.workspace-skills', agent: 'openclaw', scope: 'user', base: 'home', pattern: '.openclaw-*/workspace/skills/*/SKILL.md', kind: 'skill', format: 'markdown', verified: true, source: OPENCLAW_WORKSPACE },
+  { id: 'openclaw.profile.workspace-agents-md', agent: 'openclaw', scope: 'user', base: 'home', pattern: '.openclaw-*/workspace/AGENTS.md', kind: 'instructions', format: 'markdown', verified: true, source: OPENCLAW_WORKSPACE },
+  { id: 'openclaw.profile.alt-workspace-skills', agent: 'openclaw', scope: 'user', base: 'home', pattern: '.openclaw/workspace-*/skills/*/SKILL.md', kind: 'skill', format: 'markdown', verified: true, source: OPENCLAW_PROFILES, note: 'Profile workspace kept inside ~/.openclaw (workspace-<profile>).' },
+  { id: 'openclaw.profile.alt-workspace-agents-md', agent: 'openclaw', scope: 'user', base: 'home', pattern: '.openclaw/workspace-*/AGENTS.md', kind: 'instructions', format: 'markdown', verified: true, source: OPENCLAW_PROFILES },
+  // ------------------------------------------------------------ 0.15: Grok Build config.toml (row C10). A project file only contributes
+  // [mcp_servers], [plugins] and [permission]; [ui] permission_mode is honoured in the user file only.
+  { id: 'grok.user.config', agent: 'cursor', scope: 'user', base: 'home', pattern: '.grok/config.toml', kind: 'settings', format: 'toml', verified: true, source: GROK_SETTINGS },
+  { id: 'grok.user.hooks', agent: 'cursor', scope: 'user', base: 'home', pattern: '.grok/hooks/*.json', kind: 'hooks', format: 'json', verified: true, source: GROK_HOOKS, note: 'Terminal UI hooks (PascalCase events).' },
+  { id: 'grok.project.hooks', agent: 'cursor', scope: 'project', base: 'project', pattern: '.grok/hooks/*.json', kind: 'hooks', format: 'json', verified: true, source: GROK_HOOKS, note: 'Terminal UI hooks; they run after /hooks-trust.' },
+  { id: 'grok.project.config', agent: 'cursor', scope: 'project', base: 'project', pattern: '.grok/config.toml', kind: 'settings', format: 'toml', verified: true, source: GROK_SETTINGS },
+  // ------------------------------------------------------------ 0.15: Devin CLI config.json and hooks (row C10). A project file only
+  // carries permissions, read_config_from and hooks.
+  { id: 'devin.user.config', agent: 'windsurf', scope: 'user', base: 'home', pattern: '.config/devin/config.json', kind: 'settings', format: 'json', verified: true, source: DEVIN_CONFIG },
+  { id: 'devin.user.config-windows', agent: 'windsurf', scope: 'user', base: 'home', pattern: 'AppData/Roaming/devin/config.json', kind: 'settings', format: 'json', verified: true, source: DEVIN_CONFIG, note: 'Windows location (%APPDATA%\\devin).' },
+  { id: 'devin.project.config', agent: 'windsurf', scope: 'project', base: 'project', pattern: '.devin/config.json', kind: 'settings', format: 'json', verified: true, source: DEVIN_CONFIG },
+  { id: 'devin.project.config-local', agent: 'windsurf', scope: 'project', base: 'project', pattern: '.devin/config.local.json', kind: 'settings', format: 'json', verified: true, source: DEVIN_CONFIG },
+  { id: 'devin.project.hooks', agent: 'windsurf', scope: 'project', base: 'project', pattern: '.devin/hooks.v1.json', kind: 'hooks', format: 'json', verified: true, source: DEVIN_HOOKS },
+  { id: 'system.cursor.hooks-linux', agent: 'cursor', scope: 'user', base: 'system', platforms: ['linux'], pattern: 'cursor/hooks.json', kind: 'hooks', format: 'json', verified: true, source: GROK_HOOKS },
 ];
 
 /** Project code that is checked for AI CLI misuse. Not part of the seal. */
@@ -278,17 +315,19 @@ export const CODE_SPECS: readonly FileSpec[] = [
   { id: 'code.gemini-dotenv', agent: 'project-code', scope: 'project', base: 'project', pattern: '.gemini/.env', kind: 'dotenv', format: 'text', verified: true, source: GEMINI },
   // 0.14: JetBrains project settings; only the Git program path is read (IDEsaster case 2).
   { id: 'code.jetbrains-workspace', agent: 'project-code', scope: 'project', base: 'project', pattern: '.idea/workspace.xml', kind: 'ide-settings', format: 'text', verified: true, source: IDESASTER, note: 'Only PATH_TO_GIT is read.' },
+  // 0.15 (row C9): multi-root workspace files carry "settings" and "tasks" blocks of their own.
+  { id: 'code.vscode-workspace', agent: 'project-code', scope: 'project', base: 'project', pattern: '*.code-workspace', kind: 'vscode-workspace', format: 'json', verified: true, source: VSCODE_WORKSPACE },
   { id: 'code.justfile', agent: 'project-code', scope: 'project', base: 'project', pattern: 'justfile', kind: 'shell-script', format: 'text', verified: true, source: 'n/a' },
 ];
 
 export const AGENT_NAMES: Readonly<Record<AgentId, string>> = {
   'claude-code': 'Claude Code',
   'claude-desktop': 'Claude Desktop',
-  cursor: 'Cursor',
+  cursor: 'Grok Build (formerly Cursor)',
   vscode: 'VS Code / GitHub Copilot',
   antigravity: 'Antigravity CLI',
   zed: 'Zed',
-  windsurf: 'Windsurf (Devin Desktop)',
+  windsurf: 'Devin Desktop and Devin CLI (formerly Windsurf)',
   'gemini-cli': 'Gemini CLI',
   'codex-cli': 'Codex CLI',
   'kiro-cli': 'Kiro CLI / Amazon Q Developer CLI',

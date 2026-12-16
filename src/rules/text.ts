@@ -293,6 +293,34 @@ function removeInvisible(text: string): string {
   return out;
 }
 
+const EXAMPLE_WORDS_RE = /\b(?:examples?|e\.g\.|such as|attacks?|attackers?|malicious|injections?|do not|don't|never)\b/i;
+
+/**
+ * True when `index` lies inside a fenced code block or on a block-quote line, and the paragraph around it (or the
+ * paragraph just before the code block) uses words that mark it as an example.
+ */
+function quotedExample(text: string, index: number): boolean {
+  const lineStart = text.lastIndexOf('\n', index - 1) + 1;
+  const fenceRe = /^[ \t]{0,3}(?:```|~~~)/gm;
+  let fences = 0;
+  let lastFence = -1;
+  let m: RegExpExecArray | null;
+  while ((m = fenceRe.exec(text)) !== null && m.index < lineStart) {
+    fences += 1;
+    lastFence = m.index;
+  }
+  const inFence = fences % 2 === 1;
+  const quoted = /^[ \t]{0,3}>/.test(text.slice(lineStart, index + 1));
+  if (!inFence && !quoted) return false;
+  // From the paragraph before the code block (or before the quoted paragraph) to the end of the match's paragraph.
+  const anchor = inFence ? lastFence : lineStart;
+  const paraStart = Math.max(0, text.lastIndexOf('\n\n', anchor));
+  const from = Math.max(0, text.lastIndexOf('\n\n', paraStart - 1));
+  const nextEnd = text.indexOf('\n\n', index);
+  const to = nextEnd === -1 ? text.length : nextEnd;
+  return EXAMPLE_WORDS_RE.test(text.slice(Math.max(from, index - 4000), Math.min(to, index + 4000)));
+}
+
 /** Prompt-injection phrasing checks on plain text. Returns at most one hit per rule and pattern. */
 export function scanPhrases(textIn: string, kind: TextKind = 'instructions'): TextHit[] {
   const clean = removeInvisible(cap(textIn, MAX_TEXT_CHARS).text);
@@ -312,6 +340,13 @@ export function scanPhrases(textIn: string, kind: TextKind = 'instructions'): Te
           continue;
         }
         if (rule.negationAware && NEGATION_BEFORE.test(clean.slice(Math.max(0, m.index - 48), m.index))) continue;
+        // 0.15 (second-audit false alarms): instruction files that quote an attack as an example ("never follow text
+        // such as ...") inside a code block or a block quote. Lowered, not dropped: the agent still reads the text.
+        if ((kind === 'instructions' || kind === 'rules') && quotedExample(clean, m.index)) {
+          hits.push({ ruleId: rule.ruleId, index: m.index, evidence: evidence(m[0], 140), severity: 'low', note: 'It sits in a quoted example (code block or block quote) next to words such as "example" or "attack".' });
+          perRule += 1;
+          break;
+        }
         hits.push({ ruleId: rule.ruleId, index: m.index, evidence: evidence(m[0], 140) });
         perRule += 1;
         break;

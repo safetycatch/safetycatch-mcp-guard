@@ -21,7 +21,7 @@ import { checkDevcontainer, checkDotenv, checkPackageJson, checkScriptFile, chec
 import { GATE_ADVICE, LOCKFILE_MANAGER, PROJECT_GATE_FILES, USER_GATE_FILES, type PackageManager, declaredManager, gateOnByDefault, readGate } from './rules/cooldown.ts';
 import { describeMatch, isLockfileName, lockfilePackages, maliciousMatch, type PackageRef } from './rules/packages.ts';
 import { type RawFinding, checkProjectServers, checkServer, credentialTypes, extractServers } from './rules/mcp.ts';
-import { checkClaudeSettings, checkCodexConfig, checkCursorCliConfig, checkCursorPermissions, checkFrontMatter, checkGeminiSettings, checkHooksFile, checkJetbrainsWorkspace, checkJunieAllowlist, checkOpenclawConfig, checkOpencodeConfig, checkVscodeSettings, checkZedSettings } from './rules/settings.ts';
+import { checkClaudeSettings, checkCodexConfig, checkCursorCliConfig, checkCursorPermissions, checkDevinConfig, checkFrontMatter, checkGeminiSettings, checkGrokConfig, checkHooksFile, checkJetbrainsWorkspace, checkJunieAllowlist, checkOpenclawConfig, checkOpencodeConfig, checkPluginManifest, checkPluginMarketplace, checkVscodeSettings, checkZedSettings } from './rules/settings.ts';
 import { type TextKind, checkCommand, scanText, scanUnicode } from './rules/text.ts';
 import { configDirScripts, isIocScript, obfuscationSigns } from './rules/hook-scripts.ts';
 import type { AgentFinding, DiscoveredFile, McpServer, RiskLevel, ScanResult, ScanSummary } from './types.ts';
@@ -61,7 +61,7 @@ export interface FileAnalysis {
   servers: McpServer[];
 }
 
-const RISKY_UNREADABLE_KINDS: ReadonlySet<string> = new Set(['settings', 'hooks', 'mcp', 'vscode-tasks', 'devcontainer']);
+const RISKY_UNREADABLE_KINDS: ReadonlySet<string> = new Set(['settings', 'hooks', 'mcp', 'vscode-tasks', 'devcontainer', 'vscode-workspace', 'plugin-marketplace', 'plugin-manifest']);
 const RISKY_UNREADABLE_EXTRA_RE = /"initializeCommand"|"create_worktree"|"workspaceOpen"/;
 
 /**
@@ -147,7 +147,7 @@ export function analyzeFile(file: DiscoveredFile): FileAnalysis {
       else raw.push({ ruleId: 'cfg.unreadable', severity: risky.severity, evidence: sanitize(risky.command !== undefined ? `${why}; contains: ${risky.command}` : why, 200), note: MSG.unreadableRisky });
     }
     if (doc !== null) {
-      if (file.kind !== 'package-json' && file.kind !== 'vscode-tasks' && file.kind !== 'devcontainer') {
+      if (file.kind !== 'package-json' && file.kind !== 'vscode-tasks' && file.kind !== 'devcontainer' && file.kind !== 'vscode-workspace') {
         for (const server of extractServers(file, doc)) {
           servers.push(server);
           raw.push(...checkServer(server));
@@ -155,6 +155,8 @@ export function analyzeFile(file: DiscoveredFile): FileAnalysis {
       }
       if (file.kind === 'settings') {
         if (file.spec.endsWith('.permissions')) checkCursorPermissions(file, doc, raw);
+        else if (file.spec.startsWith('grok.')) checkGrokConfig(file, doc, raw);
+        else if (file.spec.startsWith('devin.')) checkDevinConfig(file, doc, raw);
         else if (file.spec === 'junie.user.allowlist') checkJunieAllowlist(file, doc, raw);
         else if (file.agent === 'zed') checkZedSettings(file, doc, raw);
         else if (file.agent === 'claude-code') checkClaudeSettings(file, doc, raw);
@@ -172,6 +174,16 @@ export function analyzeFile(file: DiscoveredFile): FileAnalysis {
         checkVscodeTasks(file, doc, raw);
       } else if (file.kind === 'devcontainer') {
         checkDevcontainer(file, doc, raw);
+      } else if (file.kind === 'vscode-workspace') {
+        // 0.15 (row C9): a .code-workspace file's "settings" and "tasks" blocks act like .vscode/settings.json and tasks.json.
+        const settings = getObject(doc, 'settings');
+        if (settings !== undefined) checkVscodeSettings(file, settings, raw);
+        const tasks = getObject(doc, 'tasks');
+        if (tasks !== undefined) checkVscodeTasks(file, tasks, raw);
+      } else if (file.kind === 'plugin-marketplace') {
+        checkPluginMarketplace(file, doc, raw);
+      } else if (file.kind === 'plugin-manifest') {
+        checkPluginManifest(file, doc, raw);
       } else if (file.kind === 'command' && file.format === 'toml') {
         // Gemini CLI custom command: the prompt is instruction text
         const prompt = getString(doc, 'prompt') ?? '';
@@ -179,7 +191,7 @@ export function analyzeFile(file: DiscoveredFile): FileAnalysis {
         checkFrontMatter(file, null, prompt, raw);
       }
       // Fallback: secrets anywhere else in a config file (not in the large state file).
-      if ((file.kind === 'settings' || file.kind === 'mcp' || file.kind === 'hooks') && !raw.some((r) => r.ruleId === 'secret.plaintext')) {
+      if ((file.kind === 'settings' || file.kind === 'mcp' || file.kind === 'hooks' || file.kind === 'plugin-manifest' || file.kind === 'plugin-marketplace') && !raw.some((r) => r.ruleId === 'secret.plaintext')) {
         const types = credentialTypes(file.text.slice(0, 100_000));
         if (types.length > 0) raw.push({ ruleId: 'secret.plaintext', evidence: `${types.join(', ')} (value hidden)` });
       }

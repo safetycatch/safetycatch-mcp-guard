@@ -132,6 +132,19 @@ function rootFor(spec: FileSpec, loc: Locations): Root | null {
     if (spec.agent === 'codex-cli' && codexHome !== undefined && codexHome !== '' && isAbsolute(codexHome) && spec.pattern.startsWith('.codex/')) {
       return { dir: codexHome, pattern: spec.pattern.slice('.codex/'.length), keyPrefix: 'home:', logicalPrefix: '.codex/' };
     }
+    // 0.15: OpenClaw (docs.openclaw.ai/concepts/agent-workspace, read 2026-12-16). OPENCLAW_WORKSPACE_DIR moves the
+    // default workspace; OPENCLAW_STATE_DIR moves ~/.openclaw (config, managed skills, and the workspace unless it was
+    // moved on its own).
+    if (spec.agent === 'openclaw') {
+      const workspaceDir = loc.env['OPENCLAW_WORKSPACE_DIR'];
+      const stateDir = loc.env['OPENCLAW_STATE_DIR'];
+      if (spec.pattern.startsWith('.openclaw/workspace/') && workspaceDir !== undefined && workspaceDir !== '' && isAbsolute(workspaceDir)) {
+        return { dir: workspaceDir, pattern: spec.pattern.slice('.openclaw/workspace/'.length), keyPrefix: 'home:', logicalPrefix: '.openclaw/workspace/' };
+      }
+      if (spec.pattern.startsWith('.openclaw/') && stateDir !== undefined && stateDir !== '' && isAbsolute(stateDir)) {
+        return { dir: stateDir, pattern: spec.pattern.slice('.openclaw/'.length), keyPrefix: 'home:', logicalPrefix: '.openclaw/' };
+      }
+    }
   }
   return { dir: loc.home, pattern: spec.pattern, keyPrefix: 'home:', logicalPrefix: '' };
 }

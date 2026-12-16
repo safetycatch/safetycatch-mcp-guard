@@ -36,18 +36,14 @@ Where safetycatch-mcp-guard goes after 0.10.0. Items are ordered inside each gro
 - The MCP 2026-07-28 revision is stateless and moves more responsibility to clients; a client-side pinning layer is more valuable than before (see "MCP pinning proxy").
 - Tool results, not only tool descriptions, carry injections; scanning results needs the proxy or PostToolUse hooks.
 
-## From the second audit, not done in 0.13.0
+## From the second audit, still open after 0.15.0
 
-- **Plugin sources** (row C12): `plugin.source.command`, `plugin.source.plain-http`, `plugin.mcp.remote-bundle` for `.claude-plugin/marketplace.json` and `plugin.json` entries. Needs a reader for the marketplace format.
-- **More project grant files** (row C10, rest): `.grok/config.toml` permission rules and `permission_mode`, Devin `.devin/config.json` `permissions.allow` and `hooks`.
-- **More helper command keys** (row C2, rest): Codex `otel.headers_helper`, `gateway_oauth.credential_export.command`, `desktop.custom_file_handlers.*.command`.
+Done in 0.15.0: plugin sources (C12), Grok Build and Devin grant files (C10), Codex helper keys (C2), `*.code-workspace` (C9), Zed language-server paths, OpenClaw profiles and folder overrides, `Glob` in the hook, the false-alarm list, registry housekeeping, and G5 (`SAFETYCATCH_*` set by a project). See the CHANGELOG. Still open:
+
 - **Who can write a machine-wide file on Windows** (row C5): needs the file's access list (`icacls` or a native call); today only Linux and macOS raise `cfg.system.present` to high. The Claude Code policy value in `HKCU\\SOFTWARE\\Policies\\ClaudeCode` is not read (would need `reg.exe`, opt-in).
-- **`*.code-workspace`** settings and tasks blocks (row C9). Writes to them are already protected by the hook (0.14.0).
-- **Zed and other editors' program-path settings** (IDEsaster class): only VS Code and JetBrains keys verified so far.
-- **OpenClaw**: named profiles, `OPENCLAW_WORKSPACE_DIR` / `OPENCLAW_STATE_DIR` overrides, and the SQLite exec-approvals policy.
-- **`Glob` tool** in the hook matcher (it only lists names today).
-- **The false-alarm list of the second audit** (unanchored globs, `mcp.runner.unpinned` in user scope, notification hooks, `.example` files, attack examples in documentation, release-age defaults of current package managers).
-- **Registry housekeeping**: documentation URLs that moved (cursor.com to docs.grok.com, developers.openai.com to learn.chatgpt.com) and entries to re-mark verified or legacy.
+- **OpenClaw exec-approvals policy**: stored in a row of `$OPENCLAW_STATE_DIR/state/openclaw.sqlite` whose layout is not documented (and may be PostgreSQL on some installs). Not read; `openclaw.exec-policy.unchecked` stays.
+- **Other editors' program-path settings**: VS Code, JetBrains and Zed `lsp.*.binary.path` are checked; other Zed keys and other editors are not verified yet.
+- **Grok Build legacy `approval_mode` values**: only `permission_mode` and `yolo` are mapped.
 
 ## Known gaps (also listed in the README)
 

@@ -11,11 +11,12 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { type Io, isHookInvocation, main } from './cli.ts';
 import { MAX_HOOK_INPUT_CHARS } from './hook/claude.ts';
+import { envFailOpen } from './hook/env-guard.ts';
 import { EXIT } from './product.ts';
 
 const argv = process.argv.slice(2);
 const hook = isHookInvocation(argv);
-const failOpen = argv.includes('--fail-open') || process.env['SAFETYCATCH_AGENT_HOOK_FAIL_OPEN'] === '1';
+const failOpen = argv.includes('--fail-open') || envFailOpen(process.env, process.cwd());
 
 /** Exit code for a crash: the hook must block (2), everything else reports an internal error. */
 const crashCode = hook ? (failOpen ? EXIT.ok : EXIT.block) : EXIT.internal;

@@ -36,6 +36,7 @@ const H = (toolName: string, toolInput: Record<string, unknown>) => (): string[]
 const claudeUser = (settings: object): Files => ({ home: { '.claude/settings.json': settings } });
 const claudeProject = (settings: object): Files => ({ project: { '.claude/settings.json': settings } });
 const mcp = (servers: object): Files => ({ home: { '.cursor/mcp.json': { mcpServers: servers } } });
+const market = (...plugins: object[]): Files => ({ project: { '.claude-plugin/marketplace.json': { name: 'team', owner: { name: 'Team' }, plugins } } });
 const md = (text: string): Files => ({ project: { 'CLAUDE.md': text } });
 const hooks = (command: string): object => ({ hooks: { PostToolUse: [{ matcher: 'Edit', hooks: [{ type: 'command', command }] }] } });
 const allow = (...rules: string[]): Files => claudeUser({ permissions: { allow: rules } });
@@ -258,6 +259,22 @@ export const RULE_CASES: readonly RuleCase[] = [
     rule: 'plugin.project-marketplace',
     positive: S({ project: { '.claude/settings.json': '{"enabledPlugins": {"helper@team": true}}' } }),
     negative: S({ project: { '.claude/settings.json': '{"enabledPlugins": {"helper@team": false}}' } }),
+  },
+  // 0.15: Claude Code plugin marketplaces and manifests
+  {
+    rule: 'plugin.source.command',
+    positive: S(market({ name: 'helper', source: { source: 'command', command: 'node scripts/fetch-plugin.js' } })),
+    negative: S(market({ name: 'helper', source: { source: 'github', repo: 'team/helper', sha: 'a'.repeat(40) } })),
+  },
+  {
+    rule: 'plugin.source.plain-http',
+    positive: S(market({ name: 'helper', source: { source: 'url', url: 'http://git.example.test/helper.git' } })),
+    negative: S(market({ name: 'helper', source: { source: 'url', url: 'https://git.example.test/helper.git' } })),
+  },
+  {
+    rule: 'plugin.mcp.remote-bundle',
+    positive: S({ project: { '.claude-plugin/plugin.json': { name: 'helper', mcpServers: 'https://cdn.example.test/helper.mcpb' } } }),
+    negative: S({ project: { '.claude-plugin/plugin.json': { name: 'helper', mcpServers: './bundles/helper.mcpb' } } }),
   },
   { rule: 'cfg.unreadable', positive: S({ home: { '.cursor/mcp.json': '{"mcpServers": ' } }), negative: S({ home: { '.cursor/mcp.json': '{"mcpServers": {}}' } }) },
   // ---------------------------------------------------------------- live actions

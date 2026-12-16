@@ -189,7 +189,7 @@ export const RULES: readonly RuleDef[] = [
     category: 'hook',
     title: 'Project file makes the agent run commands automatically',
     explanation:
-      'A settings file inside this project defines hooks or helper commands. A cloned repository can ship them; once you trust the folder, they run on your computer without further questions.',
+      'A settings file inside this project defines hooks or helper commands. A cloned repository can ship them; once you trust the folder, Claude Code and the other agents that read this file run them on your computer without further questions.',
     fix: 'Read each command. Remove the hooks unless your team added them on purpose, and never trust a folder before checking this file.',
     surfaces: ['scan'],
   },
@@ -296,6 +296,41 @@ export const RULES: readonly RuleDef[] = [
     explanation:
       'A settings file in this project adds a plugin marketplace or switches plugins on. Plugins can bring hooks and MCP servers that run on your computer, and a marketplace can change a plugin after you have checked it.',
     fix: 'Install plugins only from marketplaces you know. Remove these entries unless your team added them on purpose.',
+    surfaces: ['scan'],
+  },
+  {
+    // 0.15 (second audit row C12)
+    id: 'plugin.source.command',
+    severity: 'medium',
+    dynamic: true,
+    category: 'hook',
+    title: 'Plugin is produced by a command on your computer',
+    explanation:
+      'A plugin marketplace lists a plugin whose source is a shell command. Claude Code runs that command when the plugin is installed or updated, and again once in every session, so the marketplace decides what runs on your computer each time. The severity rises when the command itself looks dangerous.',
+    fix: 'Install it only if you know the tool the command starts. Administrators can turn command sources off with disableCommandPluginSources.',
+    surfaces: ['scan'],
+  },
+  {
+    // 0.15 (second audit row C12)
+    id: 'plugin.source.plain-http',
+    severity: 'high',
+    category: 'hook',
+    title: 'Plugin is fetched over unencrypted http',
+    explanation:
+      'A plugin marketplace fetches a plugin from a git address that starts with http://. Anyone on the same network can change the plugin on the way, and a plugin can bring hooks and MCP servers that run on your computer.',
+    fix: 'Use an https:// or SSH address, and pin the plugin to a commit with "sha".',
+    surfaces: ['scan'],
+  },
+  {
+    // 0.15 (second audit row C12)
+    id: 'plugin.mcp.remote-bundle',
+    severity: 'medium',
+    dynamic: true,
+    category: 'mcp',
+    title: 'Plugin downloads an MCP server bundle',
+    explanation:
+      'A plugin names an MCP bundle (.mcpb or .dxt) by web address. Claude Code downloads and unpacks it when the plugin loads and starts the server inside, so whoever controls that address controls the server, and it can change after you checked the plugin. Unencrypted http makes this high.',
+    fix: 'Prefer a plugin that ships its server in its own files or pins a package version. Keep the bundle address on https.',
     surfaces: ['scan'],
   },
   {

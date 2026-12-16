@@ -2,7 +2,7 @@
 
 <!-- Generated from src/rules/catalog.ts by "pnpm run docs:rules". Do not edit by hand. -->
 
-safetycatch-mcp-guard has 98 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
+safetycatch-mcp-guard has 101 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
 
 Severity scale (shared by the whole SafetyCatch suite): `low`, `medium`, `high`, `critical`. Rules marked *dynamic* take their severity from the engine verdict (`analyzeCommand`, `analyzeUrl`) or from where the file lives (a project file is treated more strictly than your own).
 
@@ -117,6 +117,14 @@ The server did not answer the tool listing in time or sent something unexpected,
 
 *What to do:* Start the server by hand to see its error, then run the command again with --probe.
 
+### `plugin.mcp.remote-bundle`
+
+**Plugin downloads an MCP server bundle** - severity: medium (dynamic) - applies to: `scan`
+
+A plugin names an MCP bundle (.mcpb or .dxt) by web address. Claude Code downloads and unpacks it when the plugin loads and starts the server inside, so whoever controls that address controls the server, and it can change after you checked the plugin. Unencrypted http makes this high.
+
+*What to do:* Prefer a plugin that ships its server in its own files or pins a package version. Keep the bundle address on https.
+
 ### `mcp.env.code-injection`
 
 **MCP server environment can load extra code into the server** - severity: high - applies to: `scan`
@@ -157,7 +165,7 @@ A command that runs automatically contacts another computer. Hooks receive detai
 
 **Project file makes the agent run commands automatically** - severity: medium - applies to: `scan`
 
-A settings file inside this project defines hooks or helper commands. A cloned repository can ship them; once you trust the folder, they run on your computer without further questions.
+A settings file inside this project defines hooks or helper commands. A cloned repository can ship them; once you trust the folder, Claude Code and the other agents that read this file run them on your computer without further questions.
 
 *What to do:* Read each command. Remove the hooks unless your team added them on purpose, and never trust a folder before checking this file.
 
@@ -224,6 +232,22 @@ The project's .vscode/settings.json sets "task.allowAutomaticTasks": "on". VS Co
 A settings file in this project adds a plugin marketplace or switches plugins on. Plugins can bring hooks and MCP servers that run on your computer, and a marketplace can change a plugin after you have checked it.
 
 *What to do:* Install plugins only from marketplaces you know. Remove these entries unless your team added them on purpose.
+
+### `plugin.source.command`
+
+**Plugin is produced by a command on your computer** - severity: medium (dynamic) - applies to: `scan`
+
+A plugin marketplace lists a plugin whose source is a shell command. Claude Code runs that command when the plugin is installed or updated, and again once in every session, so the marketplace decides what runs on your computer each time. The severity rises when the command itself looks dangerous.
+
+*What to do:* Install it only if you know the tool the command starts. Administrators can turn command sources off with disableCommandPluginSources.
+
+### `plugin.source.plain-http`
+
+**Plugin is fetched over unencrypted http** - severity: high - applies to: `scan`
+
+A plugin marketplace fetches a plugin from a git address that starts with http://. Anyone on the same network can change the plugin on the way, and a plugin can bring hooks and MCP servers that run on your computer.
+
+*What to do:* Use an https:// or SSH address, and pin the plugin to a commit with "sha".
 
 ### `hook.http.remote`
 

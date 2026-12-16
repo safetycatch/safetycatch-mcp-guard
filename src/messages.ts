@@ -74,7 +74,8 @@ Exit codes
 Environment
   SAFETYCATCH_AGENT_HOME           Home folder to use instead of the real one.
   SAFETYCATCH_AGENT_SEAL_KEY       Secret used to sign the seal (HMAC). Without it the seal is only checksummed.
-  SAFETYCATCH_AGENT_HOOK_FAIL_OPEN Set to 1 for the same effect as --fail-open.
+  SAFETYCATCH_AGENT_HOOK_FAIL_OPEN Set to 1 for the same effect as --fail-open (ignored when the
+                                   project's own .claude settings files name it).
 `,
   unknownCommand: (name: string): string => `Unknown command "${name}". Run "${CLI_NAME} help".`,
   unknownOption: (name: string): string => `Unknown option "${name}". Run "${CLI_NAME} help".`,
