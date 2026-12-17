@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.16.5] - 2026-12-17
+
+### Changed
+
+- Built and tested with detection engine 0.1.38 (`engine.lock.json` pins tag `v0.1.38`; 0.16.4 used 0.1.37). What changes for agent tool calls: a shell command is treated as an official installer only when every host it fetches from, in any part of it (also inside `$(...)` or backquotes, as a bare host name or as a value of an option), is a listed installer address. Checked with the unit tests (1,150 pass), the type check, knip and the build.
+
 ## [0.16.4] - 2026-12-17
 
 ### Fixed
