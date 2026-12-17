@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-17
+
+### Changed
+
+- Built with detection engine 0.1.36 (`engine.lock.json` names tag `v0.1.36`; 0.16.0 was built with 0.1.34). What changes for agents: the redacted copy that `safetycatch-agent mcp` returns from its `check_text_for_secrets` tool (first 4,000 characters) no longer keeps secrets after the 200th match of one kind (the engine now redacts every match within its work bounds and says when a bound was reached); a shell command with more than ten addresses whose eleventh is a foreign download piped into a shell is no longer "official installer" (the hook asks or blocks as for any download-and-run).
+
 ## [0.16.0] - 2026-12-17
 
 Fifth audit round (findings GRD-F1 to F4, F10 to F12) and one new protection, the session provenance guard. After upgrading, print the hook settings again with `safetycatch-agent hook print-config` and replace the `hooks` block in your Claude Code settings with it: it adds the new `PostToolUse` entry.
