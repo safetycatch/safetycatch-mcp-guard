@@ -22,7 +22,7 @@ pnpm run check            # typecheck + tests + build; must pass before a pull r
 | `pnpm run knip` | lists unused files, exports and dependencies with [Knip](https://knip.dev) (fetched by `pnpm dlx`, not a dependency; CI runs it on Linux) |
 | `pnpm run docs` | regenerates `docs/RULES.md` and `docs/SUPPORTED_AGENTS.md` |
 | `pnpm run check:ascii` | lists non-ASCII characters in `src`, `test` and `scripts` |
-| `npm start -- scan` | runs the CLI from source |
+| `pnpm start -- scan` | runs the CLI from source |
 
 ## Layout
 

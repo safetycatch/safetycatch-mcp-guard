@@ -60,7 +60,7 @@ The seal lives on the same disk as the files it describes. An attacker who can c
 
 - The seal carries a SHA-256 digest of its own content. This detects damage and naive edits (changing one recorded hash), not a careful attacker, who can recompute the digest or simply run `safetycatch-agent seal` again.
 - **Anchoring outside the file**: `seal` prints the digest, and `verify --expect-digest <digest>` fails when the seal is not exactly the one that was created. Keeping the digest off the machine (password manager, CI secret, another device) turns the seal into tamper evidence.
-- **Keyed seal**: with `SAFETYCATCH_AGENT_SEAL_KEY`, the digest is an HMAC-SHA-256. Without the key an attacker cannot create a seal that verifies; re-sealing without the key yields an unsigned seal, which `verify` with the key rejects. The key must not be stored where the attacker can read it (an environment variable in a shell profile is not a safe place against local malware).
+- **Keyed seal**: with `SAFETYCATCH_AGENT_SEAL_KEY`, the digest is an HMAC-SHA-256. Without the key an attacker cannot create a seal that verifies; re-sealing without the key yields an unsigned seal, which `verify` with the key rejects (enforced since 0.16.0; earlier versions accepted it, finding GRD-F1). The key must not be stored where the attacker can read it (an environment variable in a shell profile is not a safe place against local malware).
 - A project seal that is committed to git inherits git's history and review.
 - The Claude Code hook refuses agent writes to `.safetycatch/` and `agent-seal.json`.
 - The seal is parsed as untrusted input with the same limits as any other file and never contains secrets or file contents.
@@ -84,6 +84,8 @@ Starting a configured MCP server is running untrusted code by design. Handling: 
 ### 6. The Claude Code hook
 
 The hook reduces what a steered agent can do, it does not sandbox it. It fails closed for shell tools (exit code 2 on any error, because Claude Code treats other non-zero codes as non-blocking), never returns `allow`, and blocks edits to agent settings and to the seal. A local attacker, or an agent with another way to write files, can still remove the hook; `verify` and `watch` then report the changed settings file.
+
+**Session provenance (0.16.0).** The optional PostToolUse hook keeps salted HMAC-SHA-256 fingerprints of secrets seen in tool results so that a later outgoing call containing one of them is denied. What it does not do: it does not catch a secret that the agent encodes, splits or rewrites first; it does not catch secrets the engine does not recognise; and it fails open (a corrupt or missing state file means no memory, never a block). The salt sits next to the fingerprints in a file only the person can read (mode 0600); someone who can read that file could test guesses of a low-entropy secret against it, which is why only credential-shaped values (keys, tokens) are fingerprinted and personal data is skipped. The file name is a hash of the session id, and state expires after 24 hours idle.
 
 ## Out of scope
 

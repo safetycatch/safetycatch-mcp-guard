@@ -4,9 +4,32 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-17
+
+Fifth audit round (findings GRD-F1 to F4, F10 to F12) and one new protection, the session provenance guard. After upgrading, print the hook settings again with `safetycatch-agent hook print-config` and replace the `hooks` block in your Claude Code settings with it: it adds the new `PostToolUse` entry.
+
+### Added
+
+- **Session provenance guard** (`act.secret.session-egress`, high: the hook denies). The PreToolUse hook judged each tool call on its own, so it could not see that a key the agent read a minute earlier (from `.env`, a config file or a command's output) was now leaving in a web address, a network command or an MCP tool argument, which is what a prompt injection in a web page, issue or e-mail asks for. A new optional hook, `hook claude-posttooluse` (matcher `Read|Grep|Glob|WebFetch|WebSearch|Bash|PowerShell|mcp__.*`), remembers per session the secrets that the engine's `scanSecrets` finds at medium or above in local tool results, as salted HMAC-SHA-256 fingerprints, never the values; personal data (e-mail, phone, card, IBAN, ID numbers) is not remembered. The PreToolUse hook then denies an outgoing call (WebFetch, WebSearch, any MCP tool, and shell commands that reach the network) whose arguments contain one of them verbatim, also URL-encoded or as a DNS label. State: `~/.safetycatch/agent-provenance-<hash of the session id>.json`, written with mode 0600, forgotten after 24 hours idle, at most 500 fingerprints; every error fails open. Code: `src/hook/provenance.ts`.
+- **A one-time note instead of an "ask" for the lethal trifecta.** When a session has both read a secret and taken in outside content (web, search, issue, mail or chat tools), the PostToolUse hook gives Claude one short note (`additionalContext`) not to send private data out. An "ask on every outgoing call" policy was measured first: on the synthetic session set in `scripts/bench-provenance.ts` it would have asked in 40 of 280 benign sessions (14.3%), far above the 2% limit set for it, so it is not used.
+- `AGENTS.md` (rules for coding agents) and `scripts/check-docs.ts`, run by `pnpm run check` and therefore in CI: the version has a CHANGELOG heading, SECURITY.md names the current release line (now 0.16.x), repository-relative links resolve (README links to the engine and the suite now use their GitHub addresses), and the scripts AGENTS.md names exist. CONTRIBUTING says `pnpm start`.
+- `scripts/bench-provenance.ts`: 12 session families x 40 (7 benign, 5 attack), generated tokens and reserved hosts. Results on 2026-12-17: 0 of 280 benign sessions denied; all 120 sessions that send the token unchanged (web address, chat message, `curl -d`) denied; 6 of 40 DNS-name sessions denied (only tokens that DNS can carry unchanged; the others had characters removed, which is an encoding); 0 of 40 base64-encoded sessions (a known miss). p95 in-process time with the engine loaded: PostToolUse 14.4 ms (most of it the clean-up of old state files when a session starts, in a folder that held 480 of them), PreToolUse 2.9 ms. These sessions were written by the authors of the guard, so they show that it works as designed, not how often it fires in real use. Each PostToolUse call is a new Node.js process: about 0.3 to 0.4 s (median of 7) with the built tool on the loaded development machine. A synthetic end-to-end run of the built tool denied a WebFetch whose address held a token that an earlier `Read` result showed. **Not verified against a live Claude Code session.**
+
+### Fixed
+
+- **GRD-F1: a keyed seal could be downgraded.** With `SAFETYCATCH_AGENT_SEAL_KEY` set, a seal re-created without the key (`sha256`) still passed `verify`, `watch` and the session-start check, although THREAT_MODEL and README said it would be rejected. It is now rejected (`unsigned`, exit 3) with a message saying why.
+- **GRD-F2: the upgrade step named a command that does not exist.** The 0.14.0 and 0.15.0 entries said to run `safetycatch-agent install`; there is no such command (`safetycatch-agent` never writes your settings). The entries now give the real step.
+- **GRD-F3: a repository could move SafetyCatch's own state.** The session hooks ignored a `SAFETYCATCH_AGENT_HOME` or `SAFETYCATCH_AGENT_SYSTEM` that was relative or inside the project, but accepted an absolute folder elsewhere that the project's `.claude/settings.json` put into the session. They now refuse any value the project's own settings name (the rule `SAFETYCATCH_AGENT_HOOK_FAIL_OPEN` already followed since 0.15.0).
+- **GRD-F4: `$schema` addresses in JSON5 and escaped forms.** `act.exfil.schema-url` read only `"$schema": "..."`. A single-quoted or bare key, a `\u0024` escape in the key and escaped slashes in the value now count, and a whole document is parsed (JSON, JSONC, JSON5) so nested schema keys are read too.
+- **GRD-F10/F11: docs.** README names the engine version from `engine.lock.json`; ARCHITECTURE lists the state files the session hooks write and the hook, rule and helper modules added since 0.7.
+
+### Checked
+
+- New `test/audit-0.16.test.ts` (13 tests), two seal assertions, one rule case pair; `node scripts/bench-provenance.ts` as above.
+
 ## [0.15.0] - 2026-12-16
 
-The rest of the second audit's open items and round-4 finding G5. Run `safetycatch-agent install` again after upgrading so that the hook matcher includes `Glob`. All new file names and keys were checked on 2026-12-16 against the vendors' own documentation listed under each item.
+The rest of the second audit's open items and round-4 finding G5. After upgrading, print the hook settings again with `safetycatch-agent hook print-config` and replace the `hooks` block in your Claude Code settings with it, so that the hook matcher includes `Glob` (corrected in 0.16.0: this line named a command that does not exist). All new file names and keys were checked on 2026-12-16 against the vendors' own documentation listed under each item.
 
 ### Added
 
@@ -49,7 +72,7 @@ The rest of the second audit's open items and round-4 finding G5. Run `safetycat
 
 ## [0.14.0] - 2026-12-16
 
-Fixes from the fourth audit (hook gaps G1 to G6) and three research items (editor settings that start a program, OpenClaw, `$schema` addresses). Run `safetycatch-agent install` again after upgrading so that the hook matcher includes `Grep`.
+Fixes from the fourth audit (hook gaps G1 to G6) and three research items (editor settings that start a program, OpenClaw, `$schema` addresses). After upgrading, print the hook settings again with `safetycatch-agent hook print-config` and replace the `hooks` block in your Claude Code settings with it, so that the hook matcher includes `Grep` (corrected in 0.16.0: this line named a command that does not exist).
 
 ### Added
 

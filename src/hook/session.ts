@@ -26,6 +26,7 @@ import { type JsonObject, getPath, getString, getValue, isObject, parseJsonc } f
 import { EXIT } from '../product.ts';
 import { analyzeFile, scanLocations } from '../scan.ts';
 import { checkIntegrity, compareWithSeal, readSeal } from '../seal.ts';
+import { projectSetsVariable } from './env-guard.ts';
 import type { AgentFinding, McpServer, RiskLevel } from '../types.ts';
 import { readTextCapped } from '../util/fs.ts';
 import { sanitize } from '../util/text.ts';
@@ -85,12 +86,25 @@ function locationsFor(input: JsonObject, options: SessionHookOptions): Locations
   // 0.14 (round-4 G5): a project's settings can put environment values into the session. A SafetyCatch home or
   // machine-wide folder that is relative or lies inside the project would let the repository bring its own seal,
   // baseline and ignore file, so such a value is not used here (scan reports it as settings.env.safetycatch-override).
+  // 0.16 (round-5 GRD-F3): an absolute folder outside the project is just as much the repository's choice when the
+  // project's own settings files name the variable, so the rule of env-guard.ts applies to these two as well.
   const env: Record<string, string | undefined> = { ...options.env };
   for (const key of ['SAFETYCATCH_AGENT_HOME', 'SAFETYCATCH_AGENT_SYSTEM']) {
     const value = env[key];
-    if (value !== undefined && value !== '' && (!isAbsolute(value) || isInside(project, resolve(value)))) delete env[key];
+    if (value === undefined || value === '') continue;
+    if (!isAbsolute(value) || isInside(project, resolve(value)) || projectSetsVariable(key, options.env, project)) delete env[key];
   }
   return resolveLocations({ env, cwd: options.cwd, project });
+}
+
+/**
+ * 0.16: the folder that holds SafetyCatch's own state for a hook call (the person's home or SAFETYCATCH_AGENT_HOME),
+ * with the same refusal of repository-supplied values as the session hooks. Used by the provenance guard.
+ */
+export function stateHome(cwd: string | undefined, options: SessionHookOptions): string | null {
+  const input = Object.create(null) as JsonObject;
+  if (cwd !== undefined && cwd !== '') (input as Record<string, unknown>)['cwd'] = cwd;
+  return locationsFor(input, options).home;
 }
 
 function samePath(a: string, b: string): boolean {

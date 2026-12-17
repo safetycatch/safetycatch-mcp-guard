@@ -235,7 +235,7 @@ export function readSeal(path: string): SealReadResult {
   return { ok: true, seal };
 }
 
-export type IntegrityStatus = 'ok' | 'tampered' | 'key-missing' | 'key-wrong' | 'digest-mismatch';
+export type IntegrityStatus = 'ok' | 'tampered' | 'key-missing' | 'key-wrong' | 'digest-mismatch' | 'unsigned';
 
 function sameHex(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
@@ -250,7 +250,11 @@ export function checkIntegrity(seal: Seal, key: string | undefined, expectDigest
     if (key === undefined || key === '') return 'key-missing';
     return sameHex(digestOf(body, key).digest, integrity.digest) ? 'ok' : 'key-wrong';
   }
-  return sameHex(digestOf(body, undefined).digest, integrity.digest) ? 'ok' : 'tampered';
+  if (!sameHex(digestOf(body, undefined).digest, integrity.digest)) return 'tampered';
+  // With a key set, an unsigned seal is a downgrade: anyone who can write the
+  // file can re-create it without the key (THREAT_MODEL "keyed seal").
+  if (key !== undefined && key !== '') return 'unsigned';
+  return 'ok';
 }
 
 // ------------------------------------------------------------------ comparison

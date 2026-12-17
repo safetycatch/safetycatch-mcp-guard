@@ -195,6 +195,9 @@ describe('seal integrity and tampering', () => {
     // re-sealing without the key produces an unsigned seal, which the key holder notices
     await seal(fx);
     assert.equal(JSON.parse(readFileSync(sealPathOf(fx), 'utf8')).integrity.algorithm, 'sha256');
+    const downgraded = await verify(fx, [], { SAFETYCATCH_AGENT_SEAL_KEY: 'correct horse battery staple' });
+    assert.equal(downgraded.code, 3);
+    assert.match(downgraded.stderr, /written without a key/);
   });
 
   test('checkIntegrity on built seals', () => {
@@ -211,6 +214,8 @@ describe('seal integrity and tampering', () => {
     assert.equal(checkIntegrity(signed, 'k1'), 'ok');
     assert.equal(checkIntegrity(signed, 'k2'), 'key-wrong');
     assert.equal(checkIntegrity(signed, undefined), 'key-missing');
+    assert.equal(checkIntegrity(plain, 'k1'), 'unsigned');
+    assert.equal(checkIntegrity(plain, ''), 'ok');
     assert.notEqual(signed.integrity.digest, plain.integrity.digest);
     assert.deepEqual(compareWithSeal(plain, { files, servers }), []);
   });

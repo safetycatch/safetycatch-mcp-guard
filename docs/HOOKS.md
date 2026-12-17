@@ -31,6 +31,12 @@ The snippet looks like this (the command is the path of the script that printed 
         "hooks": [{ "type": "command", "command": "node \"/path/to/dist/safetycatch-agent.mjs\" hook claude-pretooluse", "timeout": 15, "onFailure": "block" }]
       }
     ],
+    "PostToolUse": [
+      {
+        "matcher": "Read|Grep|Glob|WebFetch|WebSearch|Bash|PowerShell|mcp__.*",
+        "hooks": [{ "type": "command", "command": "node \"/path/to/dist/safetycatch-agent.mjs\" hook claude-posttooluse", "timeout": 15 }]
+      }
+    ],
     "SessionStart": [
       { "hooks": [{ "type": "command", "command": "node \"/path/to/dist/safetycatch-agent.mjs\" hook claude-sessionstart", "timeout": 30 }] }
     ],
@@ -44,7 +50,7 @@ The snippet looks like this (the command is the path of the script that printed 
 }
 ```
 
-The `SessionStart` and `ConfigChange` entries (0.7.0) are optional; leave them out if you only want the action checks. They are described [below](#session-start-and-settings-changes).
+The `PostToolUse` (0.16.0), `SessionStart` and `ConfigChange` (0.7.0) entries are optional; leave them out if you only want the action checks. After an upgrade, print the snippet again and replace your `hooks` block: matchers and hooks change between versions. They are described [below](#session-start-and-settings-changes).
 
 `"onFailure": "block"` is documented for hooks that time out: by default a timed-out PreToolUse hook does **not** block the call, with this field it does. If your Claude Code version reports the field as unknown, use `safetycatch-agent hook print-config --compat`, which leaves it out. The hook itself needs no help for its own errors: it exits with code 2, which always blocks.
 
@@ -57,6 +63,7 @@ The `SessionStart` and `ConfigChange` entries (0.7.0) are optional; leave them o
 | `Write`, `Edit`, `MultiEdit`, `NotebookEdit` | agent settings, hooks, MCP server lists, the SafetyCatch seal, shell profiles, `authorized_keys`, git hooks, launch agents; and hidden Unicode or prompt-injection phrasing written into instruction files (`CLAUDE.md`, `AGENTS.md`, rules, skills) | blocked |
 | `WebFetch` | `analyzeUrl` on the address; secrets in the address or prompt | blocked when high, asked when medium |
 | `WebSearch` | secrets in the query | blocked |
+| `WebFetch`, `WebSearch`, `mcp__*`, network shell commands (with the PostToolUse hook) | a secret that an earlier tool result in this session showed | blocked |
 | `mcp__*` | secrets in the tool input; look-alike addresses in the input; shell commands under command-like argument names (`command`, `cmd`, `shell_command`, `commandline`, `script`, `args`) get the same checks as `Bash` | blocked (high), asked (medium) |
 | anything else | nothing | allowed |
 
@@ -111,6 +118,17 @@ Because "any other code" lets the call through, every failure path of this hook 
 
 "Could not check" is never reported as "safe": the message says that the check failed and how to change the behaviour.
 
+## Secrets that leave in a later call (PostToolUse, 0.16.0)
+
+`hook claude-posttooluse` runs after `Read`, `Grep`, `Glob`, `WebFetch`, `WebSearch`, `Bash`, `PowerShell` and MCP tools. It uses the PostToolUse input of the [Claude Code hooks reference](https://code.claude.com/docs/en/hooks) (searched 2026-12-17): `session_id`, `tool_name`, `tool_input` and `tool_response`.
+
+- For **local** tools (Read, Grep, shell commands, MCP tools that are not web, search, issue, mail or chat tools) it runs the engine's `scanSecrets` on the result and keeps a salted HMAC-SHA-256 fingerprint of each secret found at medium or above. Personal data is skipped.
+- For **outside** content (WebFetch, WebSearch, `curl`/`wget` downloads, MCP tools named like fetch, browse, search, issue, mail, slack ...) it only notes that the session has taken some in.
+- The **PreToolUse** hook then fingerprints the tokens of every outgoing call (WebFetch address and prompt, WebSearch query, any MCP tool's arguments, shell commands that reach the network) in plain and URL-decoded form, plus any secret `scanSecrets` finds in them. A match denies the call: `act.secret.session-egress`.
+- When a session has both read a secret and taken in outside content, Claude gets one note (`additionalContext`). It does not ask you on every outgoing call: measured on synthetic sessions, that would have asked in 14% of benign ones.
+
+State: `~/.safetycatch/agent-provenance-<hash of session id>.json` (mode 0600), salt plus fingerprints, no values, forgotten after 24 hours idle. Every error fails open. Limits: verbatim only (encoded, split or reversed secrets are missed); secrets the engine does not recognise are not remembered; a process per tool call (see Speed). Not verified against a live session.
+
 ## Session start and settings changes
 
 Two more hooks (0.7.0), built on the formats in the [Claude Code hooks reference](https://code.claude.com/docs/en/hooks) (read 2026-12-10). Both **fail open**: an error of ours never stops a session or a settings reload.
@@ -136,6 +154,8 @@ When there is nothing to report, it prints nothing.
 ## Speed
 
 The hook is a new Node.js process per tool call. To keep that cheap the engine is loaded only when it is needed: reading and editing ordinary files is answered from path rules alone. Measured on the (loaded) development machine on 2026-11-26, where an empty `node -e ""` took about 0.3 to 0.4 s: file tools about 0.5 s, shell commands about 1.6 s. Most of the shell figure is the import of safetycatch-engine, which compiles its Unicode-aware phrase rules when it loads; this is reported to the engine project (see ROADMAP).
+
+The PostToolUse hook (0.16.0) is one more process after each matched tool call. Measured with the built tool on 2026-12-17 on the same loaded machine (7 runs each, median): about 0.28 s after a `Read` whose result held a token, 0.25 to 0.29 s for the PreToolUse hook on `Read` and `WebFetch`. It runs after the tool, so it delays the next step, not the tool itself. Leave the PostToolUse entry out if that cost matters more to you than the protection.
 
 The malicious package list (0.8.0, a 5.4 MB chunk) is loaded only for commands that mention a package manager. It is searched in place, without building an index: on 2026-12-10 an `npm install` command took about 0.2 s in total, 20 to 30 ms more than `ls`.
 

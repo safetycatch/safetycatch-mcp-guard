@@ -2,9 +2,9 @@
 
 **A guard for people who use AI coding agents and MCP tools.** `safetycatch-agent` checks the configuration and instruction files of Claude Code (including plugin marketplaces), Grok Build (formerly Cursor), VS Code / GitHub Copilot, Devin Desktop and Devin CLI (formerly Windsurf), Gemini CLI, Codex CLI, OpenCode, Antigravity CLI, OpenClaw, Zed, JetBrains Junie, Claude Desktop and others for risky settings, hidden instructions and tampering, remembers the state you approved, tells you what changed, and can stop dangerous actions in Claude Code before they run.
 
-It is part of the [SafetyCatch](../README.md) suite and uses the shared [safetycatch-engine](../safetycatch-engine/README.md) for command, link and secret checks.
+It is part of the [SafetyCatch](https://github.com/safetycatch/safetycatch#readme) suite and uses the shared [safetycatch-engine](https://github.com/safetycatch/safetycatch-engine#readme) for command, link and secret checks.
 
-- **Status:** 0.15.0, not published to npm. Read-only by default, no network use, no telemetry.
+- **Status:** 0.16.0, not published to npm. Read-only by default, no network use, no telemetry.
 - **Runs on:** Node.js 22.18 or newer, on Windows, macOS and Linux. Pure TypeScript, no native code.
 
 ## Who it is for
@@ -32,13 +32,13 @@ It is part of the [SafetyCatch](../README.md) suite and uses the shared [safetyc
 You need [Node.js](https://nodejs.org/) 22.18 or newer. Install it with one command (the line for the newest version is always on the [latest release](https://github.com/safetycatch/safetycatch-mcp-guard/releases/latest)):
 
 ```bash
-npm install -g https://github.com/safetycatch/safetycatch-mcp-guard/releases/download/v0.15.0/safetycatch-mcp-guard-0.15.0.tgz
+npm install -g https://github.com/safetycatch/safetycatch-mcp-guard/releases/download/v0.16.0/safetycatch-mcp-guard-0.16.0.tgz
 safetycatch-agent help
 ```
 
 On Windows, type this in Command Prompt. If PowerShell answers "running scripts is disabled on this system", PowerShell blocks the small launcher files npm adds, Command Prompt does not.
 
-To check that the file you downloaded was built by this repository's release workflow from the tagged source (optional, needs the [GitHub CLI](https://cli.github.com/)): `gh attestation verify safetycatch-mcp-guard-0.15.0.tgz -R safetycatch/safetycatch-mcp-guard`.
+To check that the file you downloaded was built by this repository's release workflow from the tagged source (optional, needs the [GitHub CLI](https://cli.github.com/)): `gh attestation verify safetycatch-mcp-guard-0.16.0.tgz -R safetycatch/safetycatch-mcp-guard`.
 
 To remove it: first take the hook out of your Claude Code settings (it is set to block every tool call if the program is missing), then `npm uninstall -g safetycatch-mcp-guard`. To update, run the install line of the newer release; the hook keeps working because the program stays in the same place.
 
@@ -93,7 +93,8 @@ safetycatch-agent verify        # 3. later (or from a scheduled task): what chan
 | `safetycatch-agent watch [--interval <sec>]` | Keep checking; print an alert and re-scan a file when it changes. |
 | `safetycatch-agent hook claude-pretooluse` | The Claude Code hook (reads the hook JSON from standard input). See [docs/HOOKS.md](docs/HOOKS.md). |
 | `safetycatch-agent hook claude-sessionstart` / `hook claude-configchange` | Optional Claude Code hooks: at session start, report blocked reloads, changes since your seal and serious findings in the project; during a session, keep the old settings when a change to settings or skills brings in a high or critical finding or removes the action check. See [docs/HOOKS.md](docs/HOOKS.md#session-start-and-settings-changes). |
-| `safetycatch-agent hook print-config` | Print the settings snippet for all three hooks. Nothing is written for you. |
+| `safetycatch-agent hook claude-posttooluse` | Optional (0.16.0): remembers, per session, fingerprints of secrets seen in tool results, so that the PreToolUse hook can deny a later call that sends one of them out ([see below](#secrets-that-leave-in-a-later-call)). |
+| `safetycatch-agent hook print-config` | Print the settings snippet for all four hooks. Nothing is written for you. After an upgrade, print it again and replace your `hooks` block, so new matchers and hooks take effect. |
 | `safetycatch-agent mcp` | A small MCP server (stdio) with `check_url`, `check_command` and `check_text_for_secrets`, so an agent can ask before it acts. |
 | `safetycatch-agent rules [--json]` | List all rules. |
 
@@ -114,7 +115,11 @@ The probe speaks the current MCP revision (2026-07-28, `server/discover` plus pe
 A seal stored next to the files it protects can be rewritten by whoever changed the files. Two ways to anchor it:
 
 - `seal` prints a digest. Keep it elsewhere (password manager, CI secret) and run `safetycatch-agent verify --expect-digest <digest>`.
-- Set `SAFETYCATCH_AGENT_SEAL_KEY` to a secret before `seal` and `verify`; the seal is then signed (HMAC-SHA-256) and cannot be re-created without the key.
+- Set `SAFETYCATCH_AGENT_SEAL_KEY` to a secret before `seal` and `verify`; the seal is then signed (HMAC-SHA-256) and cannot be re-created without the key. With the key set, `verify` rejects a seal written without it (since 0.16.0).
+
+### Secrets that leave in a later call
+
+A prompt injection rarely asks for one dangerous action. It asks the agent to read something private and, later, to put it into a web address, a chat message or a network command. Each step looks harmless on its own. With the optional `hook claude-posttooluse` installed (0.16.0), SafetyCatch remembers, for the current session only, salted fingerprints of the secrets that tool results showed (API keys, tokens, private keys; not personal data), and the PreToolUse hook denies an outgoing call that contains one of them verbatim (`act.secret.session-egress`). When a session has read a secret and also taken in web, issue, mail or chat content, Claude gets one short note not to send private data out. Limits: verbatim matches only (an encoded, split or reversed secret is missed), only secrets the engine recognises, Claude Code only, not verified against a live session. Measurements: CHANGELOG 0.16.0.
 
 ### In CI or a git hook
 
@@ -156,7 +161,7 @@ The list is a snapshot; its date is shown in the `scan --deps` notes and each re
 
 ## What the findings mean
 
-101 rules, each with an id, a severity (`low`, `medium`, `high`, `critical`), a plain explanation and fix advice. Full list: [docs/RULES.md](docs/RULES.md).
+102 rules, each with an id, a severity (`low`, `medium`, `high`, `critical`), a plain explanation and fix advice. Full list: [docs/RULES.md](docs/RULES.md).
 
 | Group | Examples |
 |---|---|
@@ -180,7 +185,7 @@ Which files and flags are known, and which of them were verified against vendor 
 - Everything runs on your computer. Nothing is uploaded, there is no telemetry and no account.
 - Output shows paths relative to your home folder (`~/...`) or the project (`./...`), never file contents. Secrets are always redacted; values of environment variables are never printed.
 - The seal contains hashes, file sizes, server names and a redacted command line per server. It contains no file contents and no secrets.
-- The only files written are the seal (`seal`), a SARIF report when you ask for one (`--sarif`) and, when you install the optional SessionStart and ConfigChange hooks, two small state files in `~/.safetycatch/` (`agent-session-baseline.json`: rule ids and subjects of serious findings per agent file; `agent-blocked-reloads.json`: blocked reloads until the next session start). Your agent settings are never modified; `hook print-config` only prints.
+- The only files written are the seal (`seal`), a SARIF report when you ask for one (`--sarif`) and, when you install the optional SessionStart and ConfigChange hooks, two small state files in `~/.safetycatch/` (`agent-session-baseline.json`: rule ids and subjects of serious findings per agent file; `agent-blocked-reloads.json`: blocked reloads until the next session start), and with the optional PostToolUse hook one file per session (`agent-provenance-<hash>.json`: salted fingerprints of secrets, never the secrets, removed after 24 hours idle). Your agent settings are never modified; `hook print-config` only prints.
 
 ## Network use
 
@@ -205,7 +210,7 @@ Which files and flags are known, and which of them were verified against vendor 
 
 | Package | Version | License | Why |
 |---|---|---|---|
-| [safetycatch-engine](../safetycatch-engine/) | 0.1.1 (`link:../safetycatch-engine`) | Apache-2.0 (rules CC-BY-4.0); bundles tldts (MIT) with Public Suffix List data (MPL-2.0) | `analyzeCommand`, `analyzeUrl`, `scanSecrets` and helpers. Pure TypeScript, no network. |
+| [safetycatch-engine](https://github.com/safetycatch/safetycatch-engine) | 0.1.34, pinned by commit in `engine.lock.json` (`link:../safetycatch-engine` during development) | Apache-2.0 (rules CC-BY-4.0); bundles tldts (MIT) with Public Suffix List data (MPL-2.0) | `analyzeCommand`, `analyzeUrl`, `scanSecrets` and helpers. Pure TypeScript, no network. |
 
 No other runtime dependencies. The JSON / JSONC, TOML-subset, YAML-subset, front-matter and shell-word parsers and the MCP client and server are implemented in this repository to keep the attack surface small. Dev only: `typescript` 7.0.2, `esbuild` 0.28.2, `@types/node` 24.19.4. `pnpm audit --prod`: 0 vulnerabilities (2026-11-26).
 
@@ -217,7 +222,7 @@ pnpm test             # node --test on the TypeScript sources
 pnpm run docs         # regenerate docs/RULES.md and docs/SUPPORTED_AGENTS.md
 ```
 
-The test suite has 1,125 tests (2026-12-16): parser robustness, one generated discovery test per known file location, a positive and a negative case for each of the 101 rules, seal / verify round trips including a rug-pull simulation against a fake MCP server, the hook protocol (allow, block, malformed input, fail closed), the MCP handshake in both protocol eras, SARIF shape, and hostile-input and timing cases. All fixtures are synthetic and live in temporary folders; tests never read or change real agent configuration.
+The test suite has 1,140 tests (2026-12-17): parser robustness, one generated discovery test per known file location, a positive and a negative case for each of the 102 rules, seal / verify round trips including a rug-pull simulation against a fake MCP server, the hook protocol (allow, block, malformed input, fail closed), the MCP handshake in both protocol eras, SARIF shape, and hostile-input and timing cases. All fixtures are synthetic and live in temporary folders; tests never read or change real agent configuration.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), [THREAT_MODEL.md](THREAT_MODEL.md), [ROADMAP.md](ROADMAP.md), [SECURITY.md](SECURITY.md), [CHANGELOG.md](CHANGELOG.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

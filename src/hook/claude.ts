@@ -28,6 +28,7 @@ import { credentialTypes } from '../rules/mcp.ts';
 import { checkCommand, checkUrl, findUrls, scanPhrases, scanUnicode } from '../rules/text.ts';
 import type { RiskLevel } from '../types.ts';
 import { evidence, sanitize } from '../util/text.ts';
+import { checkEgress, type ProvenanceOptions } from './provenance.ts';
 
 export const MAX_HOOK_INPUT_CHARS = 4 * 1024 * 1024;
 
@@ -38,6 +39,8 @@ export interface HookOptions {
   onHigh?: 'deny' | 'ask';
   /** Decision for medium findings (default "ask"). */
   onMedium?: 'ask' | 'allow';
+  /** 0.16: where the session provenance guard keeps its state; without it the guard is off (unit tests). */
+  provenance?: ProvenanceOptions;
 }
 
 interface HookFinding {
@@ -292,7 +295,13 @@ export function decide(input: JsonObject, options: HookOptions = {}): HookDecisi
   // Worst first. On a tie, a specific finding ("sends secrets to the network") goes before the
   // generic engine verdict ("dangerous shell command"), so the reason shown names the actual problem.
   const specific = (f: HookFinding): number => (f.ruleId === 'act.command.dangerous' ? 0 : 1);
-  const findings = inspectToolCall(toolName, toolInput).sort((a, b) => RANK[b.severity] - RANK[a.severity] || specific(b) - specific(a));
+  const found = inspectToolCall(toolName, toolInput);
+  // 0.16 (round-5 innov-02): a secret this session read earlier, now in an outgoing call.
+  if (options.provenance !== undefined) {
+    const hit = checkEgress(getString(input, 'session_id') ?? '', toolName, toolInput, options.provenance)[0];
+    if (hit !== undefined) found.push(finding('act.secret.session-egress', { note: `It contains a ${hit.kind.replace(/-/g, ' ')} that an earlier tool result in this session showed.` }));
+  }
+  const findings = found.sort((a, b) => RANK[b.severity] - RANK[a.severity] || specific(b) - specific(a));
   const worst = findings[0]?.severity ?? 'safe';
   if (RANK[worst] >= RANK.high) {
     const decision = options.onHigh === 'ask' ? 'ask' : 'deny';
@@ -360,6 +369,8 @@ export function hookConfig(base: string, compat = false): unknown {
         { matcher: 'Bash|PowerShell|Read|Grep|Glob|Write|Edit|MultiEdit|NotebookEdit|WebFetch|WebSearch', hooks: [handler] },
         { matcher: 'mcp__.*', hooks: [handler] },
       ],
+      // 0.16: remembers secrets seen in tool results (as salted digests) for the session provenance guard. Fails open.
+      PostToolUse: [{ matcher: 'Read|Grep|Glob|WebFetch|WebSearch|Bash|PowerShell|mcp__.*', hooks: [{ type: 'command', command: `${base} hook claude-posttooluse`, timeout: 15 }] }],
       // Both fail open: they report and protect settings reloads, they never stop a session.
       SessionStart: [{ hooks: [{ type: 'command', command: `${base} hook claude-sessionstart`, timeout: 30 }] }],
       ConfigChange: [{ matcher: 'user_settings|project_settings|local_settings|skills', hooks: [{ type: 'command', command: `${base} hook claude-configchange`, timeout: 30 }] }],

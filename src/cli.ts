@@ -13,7 +13,8 @@ import { discover, displayPath, type LocationOptions, type Locations, resolveLoc
 import { applyIgnore, IGNORE_FILE, type IgnoreLoad, readIgnore } from './ignore.ts';
 import { hookConfig, hookNeedsEngine, hookNeedsPackageList, runClaudePreToolUse } from './hook/claude.ts';
 import { envFailOpen } from './hook/env-guard.ts';
-import { runClaudeConfigChange, runClaudeSessionStart } from './hook/session.ts';
+import { runClaudePostToolUse } from './hook/provenance.ts';
+import { runClaudeConfigChange, runClaudeSessionStart, stateHome } from './hook/session.ts';
 import { runMcpServer } from './mcp/server.ts';
 import { MSG } from './messages.ts';
 import { CLI_NAME, EXIT, PRODUCT_NAME, VERSION } from './product.ts';
@@ -250,6 +251,7 @@ function integrityMessage(status: ReturnType<typeof checkIntegrity>): string {
   if (status === 'tampered') return MSG.sealTampered;
   if (status === 'key-missing') return MSG.sealKeyMissing;
   if (status === 'key-wrong') return MSG.sealKeyWrong;
+  if (status === 'unsigned') return MSG.sealKeyedButUnsigned;
   return MSG.sealDigestMismatch;
 }
 
@@ -356,6 +358,19 @@ async function cmdHook(parsed: Parsed, io: Io): Promise<number> {
     io.stdout(`${JSON.stringify(hookConfig(base, parsed.flags.has('--compat')), null, 2)}\n`);
     return EXIT.ok;
   }
+  if (sub === 'claude-posttooluse') {
+    // Fails open like the session hooks: it only remembers, it never stops a tool call.
+    let text = '';
+    try {
+      text = await io.readStdin();
+      await loadEngine();
+    } catch {
+      return EXIT.ok;
+    }
+    const outcome = runClaudePostToolUse(text, { env: io.env, home: null, homeFor: (cwd) => stateHome(cwd, { env: io.env, cwd: io.cwd }) });
+    if (outcome.stdout !== '') io.stdout(outcome.stdout);
+    return EXIT.ok;
+  }
   if (sub === 'claude-sessionstart' || sub === 'claude-configchange') {
     // These two fail open: an error of ours must not stop a session or a settings reload.
     let text = '';
@@ -372,7 +387,7 @@ async function cmdHook(parsed: Parsed, io: Io): Promise<number> {
   }
   if (sub !== 'claude-pretooluse') throw new UsageError(MSG.unknownCommand(`hook ${sanitize(sub ?? '', 40)}`));
   const failOpen = parsed.flags.has('--fail-open') || envFailOpen(io.env, io.cwd);
-  const options = { failOpen, onHigh: oneOf(parsed, '--on-high', ['deny', 'ask'] as const, 'deny'), onMedium: oneOf(parsed, '--on-medium', ['ask', 'allow'] as const, 'ask') };
+  const options = { failOpen, onHigh: oneOf(parsed, '--on-high', ['deny', 'ask'] as const, 'deny'), onMedium: oneOf(parsed, '--on-medium', ['ask', 'allow'] as const, 'ask'), provenance: { env: io.env, home: stateHome(undefined, { env: io.env, cwd: io.cwd }) } };
   let text: string;
   try {
     text = await io.readStdin();

@@ -147,6 +147,7 @@ Only continue if you already trust these commands. No tool will be called; only 
   sealTampered: 'The seal file does not match its own checksum. It was edited or damaged after it was written. Do not trust it; seal again after checking your files.',
   sealKeyMissing: 'This seal was signed with a key, but SAFETYCATCH_AGENT_SEAL_KEY is not set, so its signature cannot be checked.',
   sealKeyWrong: 'The seal signature does not match SAFETYCATCH_AGENT_SEAL_KEY. Either the key is different or the seal was changed.',
+  sealKeyedButUnsigned: 'SAFETYCATCH_AGENT_SEAL_KEY is set, but this seal was written without a key. Anyone who can write the file can re-create an unsigned seal, so it is not trusted. Seal again with the key set after checking your files.',
   sealDigestMismatch: 'The seal digest is not the one you expected (--expect-digest). The seal file was replaced or re-created.',
   sealOtherProject: 'Note: this seal was made in a different folder. If these changes are unexpected, check that you are verifying the right project.',
   sealProbeHint: 'The seal contains MCP tool lists. Run verify with --probe to compare them (this starts the server commands).',

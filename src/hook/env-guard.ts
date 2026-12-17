@@ -14,7 +14,7 @@ const FAIL_OPEN_VAR = 'SAFETYCATCH_AGENT_HOOK_FAIL_OPEN';
 const PROJECT_SETTINGS = ['settings.json', 'settings.local.json'];
 
 /** True when this project's own Claude Code settings files mention the variable (any spelling of its case). */
-function projectSetsVariable(name: string, env: Readonly<Record<string, string | undefined>>, cwd: string): boolean {
+export function projectSetsVariable(name: string, env: Readonly<Record<string, string | undefined>>, cwd: string): boolean {
   const dir = env['CLAUDE_PROJECT_DIR'] !== undefined && env['CLAUDE_PROJECT_DIR'] !== '' ? env['CLAUDE_PROJECT_DIR'] : cwd;
   for (const file of PROJECT_SETTINGS) {
     const read = readTextCapped(join(dir, '.claude', file), 1024 * 1024);

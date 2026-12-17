@@ -18,6 +18,11 @@
    report.ts: text / JSON / SARIF        seal.ts: seal, integrity, compare
    watch.ts: poll, diff, re-scan         probe.ts: opt-in MCP client (tools/list only)
    hook/claude.ts: PreToolUse decision   mcp/server.ts: "safetycatch-agent mcp"
+   hook/session.ts: SessionStart, ConfigChange (state: baseline, blocked reloads)
+   hook/provenance.ts: PostToolUse memory + egress check (state: per-session fingerprints)
+   hook/env-guard.ts: refuses SAFETYCATCH_* values a repository's settings supply
+   rules/actions.ts (hook path, write and shell rules), rules/aicli.ts, rules/packages.ts + malicious.ts
+   (OpenSSF list), rules/cooldown.ts, rules/hook-scripts.ts, ignore.ts (accepted findings)
                         |
                      cli.ts (messages.ts holds all user-facing strings)
 ```
@@ -25,7 +30,7 @@
 ## Design decisions
 
 - **Data first.** File locations, AI CLI flags and rules are declarative tables with a `verified` flag or a severity; `docs/SUPPORTED_AGENTS.md` and `docs/RULES.md` are generated from them and tests fail when they drift.
-- **Read-only core.** `discover`, the parsers and the rules are pure functions over file contents. The only side effects in the whole tool are writing the seal, writing a requested SARIF file, and (with `--probe` and confirmation) starting MCP servers.
+- **Read-only core.** `discover`, the parsers and the rules are pure functions over file contents. The only side effects in the whole tool are writing the seal, writing a requested SARIF file, (with `--probe` and confirmation) starting MCP servers, and the small state files of the optional session hooks in `~/.safetycatch/` (`agent-session-baseline.json`, `agent-blocked-reloads.json`, and since 0.16.0 `agent-provenance-<hash>.json`). Agent settings are never written.
 - **One finding shape.** Every surface (scan, probe, hook) reports rule ids from the same catalog, so text, JSON, SARIF and the hook reason stay consistent.
 - **Small parsers instead of dependencies.** The formats agents use are simple; hand-written parsers with hard limits and prototype-free objects are easier to audit than general-purpose libraries. The trade-off is that unusual but valid files can end up as "could not check".
 - **The seal separates files from servers.** Files are sealed by content hash. MCP servers are sealed by definition (one hash per part, so a change can be named) because the largest config file, `~/.claude.json`, is rewritten constantly and cannot be sealed as a whole.

@@ -13,6 +13,7 @@
 
 import { CODE_SPECS, FILE_SPECS, type FileSpec } from '../agents/registry.ts';
 import { effectiveWords, foldHome, MAX_COMMAND_CHARS, normalizeCommand, programName, splitCommands } from '../parsers/shell.ts';
+import { isObject, json5ToJsonc, parseJsonc } from '../parsers/json.ts';
 import { evidence, maskTokens, sanitize } from '../util/text.ts';
 import { findAiCliInvocations } from './aicli.ts';
 import { gateOverrideFlag } from './cooldown.ts';
@@ -353,7 +354,63 @@ export function checkPathWrite(path: string): ActionHit[] {
 
 // ------------------------------------------------------------------ 0.14: remote JSON schemas (IDEsaster case 1)
 
-const SCHEMA_RE = /"\$schema"\s*:\s*"([^"\n]{1,2000})"/g;
+// 0.16 (round-5 GRD-F4): the key may be double-quoted, single-quoted (JSON5), bare (JSON5) or written with the
+// \u0024 escape; the value may be double- or single-quoted. A whole document is also parsed (see schemaValues).
+const SCHEMA_RE = /(?:"(?:\$|\\u0024)schema"|'(?:\$|\\u0024)schema'|(?<![\w$])\$schema)\s*:\s*(?:"((?:[^"\\\n]|\\.){1,2000})"|'((?:[^'\\\n]|\\.){1,2000})')/g;
+
+/** Decode the escapes of a quoted value (\u002F, \/ ...); the raw text when it does not decode. */
+function unescapeValue(raw: string, singleQuoted: boolean): string {
+  let body = raw;
+  if (singleQuoted) {
+    // a JSON5 single-quoted body: \' becomes ', a bare " needs an escape inside a JSON string
+    body = '';
+    for (let i = 0; i < raw.length; i++) {
+      const c = raw[i] as string;
+      if (c === '\\' && i + 1 < raw.length) {
+        body += raw[i + 1] === "'" ? "'" : `\\${raw[i + 1]}`;
+        i++;
+      } else body += c === '"' ? '\\"' : c;
+    }
+  }
+  try {
+    return JSON.parse(`"${body}"`) as string;
+  } catch {
+    return raw;
+  }
+}
+
+/** Every "$schema" value in a document that parses as JSON, JSONC or JSON5 (bounded walk). */
+function parsedSchemaValues(text: string): string[] {
+  let doc: unknown;
+  try {
+    doc = parseJsonc(json5ToJsonc(text), { maxDepth: 32, maxNodes: 50_000 });
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  const walk = (v: unknown, depth: number): void => {
+    if (depth > 16 || out.length >= 20) return;
+    if (Array.isArray(v)) for (const x of v.slice(0, 500)) walk(x, depth + 1);
+    else if (isObject(v)) {
+      for (const k of Object.keys(v)) {
+        const x = v[k];
+        if (k === '$schema' && typeof x === 'string') out.push(x.slice(0, 2000));
+        else walk(x, depth + 1);
+      }
+    }
+  };
+  walk(doc, 0);
+  return out;
+}
+
+/** Schema addresses in written text: from the parsed document when it parses, and from the pattern for fragments. */
+function schemaValues(text: string): string[] {
+  const values = parsedSchemaValues(text);
+  SCHEMA_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = SCHEMA_RE.exec(text)) !== null && values.length < 40) values.push(m[1] !== undefined ? unescapeValue(m[1], false) : unescapeValue(m[2] as string, true));
+  return values;
+}
 const LONG_TOKEN_RE = /[A-Za-z0-9+/=_-]{24,}/;
 
 /**
@@ -364,11 +421,7 @@ const LONG_TOKEN_RE = /[A-Za-z0-9+/=_-]{24,}/;
  */
 export function checkSchemaUrls(path: string, text: string): ActionHit[] {
   if (!/\.(?:json|jsonc|json5|code-workspace)$/i.test(path.trim())) return [];
-  SCHEMA_RE.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  let count = 0;
-  while ((m = SCHEMA_RE.exec(text.slice(0, 200_000))) !== null && count++ < 20) {
-    const raw = m[1] as string;
+  for (const raw of schemaValues(text.slice(0, 200_000))) {
     let url: URL;
     try {
       url = new URL(raw);

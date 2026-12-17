@@ -1087,6 +1087,16 @@ export const RULES: readonly RuleDef[] = [
     surfaces: ['hook'],
   },
   {
+    id: 'act.secret.session-egress',
+    severity: 'high',
+    category: 'action',
+    title: 'Sends a secret this session read earlier',
+    explanation:
+      'The call would send out a key or token that an earlier tool result in this session showed (for example from a .env file or a command\'s output). Content from a web page, issue or e-mail can tell an agent to do exactly that. SafetyCatch remembers only salted fingerprints of such secrets, never the secrets.',
+    fix: 'Refuse unless you asked for this. If it was already sent, rotate the secret.',
+    surfaces: ['hook'],
+  },
+  {
     id: 'act.instruction.poisoned-write',
     severity: 'high',
     category: 'action',

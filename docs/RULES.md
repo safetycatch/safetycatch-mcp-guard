@@ -2,7 +2,7 @@
 
 <!-- Generated from src/rules/catalog.ts by "pnpm run docs:rules". Do not edit by hand. -->
 
-safetycatch-mcp-guard has 101 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
+safetycatch-mcp-guard has 102 rules. Each one is declarative data in `src/rules/catalog.ts`: an id, a severity, a plain-language title, an explanation, fix advice and the places where it applies. Detection code refers to rules only by id.
 
 Severity scale (shared by the whole SafetyCatch suite): `low`, `medium`, `high`, `critical`. Rules marked *dynamic* take their severity from the engine verdict (`analyzeCommand`, `analyzeUrl`) or from where the file lives (a project file is treated more strictly than your own).
 
@@ -838,6 +838,14 @@ The address has strong warning signs (look-alike of a known site, dangerous sche
 The input of a web or MCP tool call contains what looks like a private key, password or access token. It would leave your computer.
 
 *What to do:* Refuse, and rotate the secret if it was already sent.
+
+### `act.secret.session-egress`
+
+**Sends a secret this session read earlier** - severity: high - applies to: Claude Code hook
+
+The call would send out a key or token that an earlier tool result in this session showed (for example from a .env file or a command's output). Content from a web page, issue or e-mail can tell an agent to do exactly that. SafetyCatch remembers only salted fingerprints of such secrets, never the secrets.
+
+*What to do:* Refuse unless you asked for this. If it was already sent, rotate the secret.
 
 ### `act.instruction.poisoned-write`
 
