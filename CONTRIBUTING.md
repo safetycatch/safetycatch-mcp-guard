@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for helping. This project follows the SafetyCatch engineering conventions (`../docs/CONVENTIONS.md`); the points that matter most here are repeated below.
+Thank you for helping. This project follows the [SafetyCatch engineering conventions](https://github.com/safetycatch/safetycatch/blob/main/docs/13-developer-onboarding/CONVENTIONS.md); the points that matter most here are repeated below.
 
 ## Setup
 

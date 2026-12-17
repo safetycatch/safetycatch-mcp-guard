@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-12-17
+
+Fixes from the independent review of 0.16.0 and 0.16.1.
+
+### Fixed
+
+- **The session provenance guard could forget secrets when Claude Code ran tools in parallel.** Claude Code runs read-only tools such as Read, Grep, Glob and WebFetch at the same time, so several PostToolUse hook processes updated one session's state file at once. Each read the file, added its own fingerprints and wrote it back, so the last writer won; on a new session each process even made its own salt. With 8 hook processes started together, 5 of 8 secrets were kept (reproduced with real processes). The state is now changed only while holding a lock file (created with O_EXCL; a lock older than 2 seconds is taken to be left over and removed) and is replaced in one step (temporary file, then rename), so a reader never sees half a file and the salt is made once. If the lock cannot be taken within 3 seconds, that one call is not remembered (fail open, as before). New test `test/provenance-concurrency.test.ts` starts 8 real hook processes at once on a new session and 6 on an existing one: every fingerprint is kept, the salt never changes, every token is then denied, and no lock or temporary file is left.
+- **THREAT_MODEL and docs/HOOKS.md said only keys and tokens are fingerprinted.** `password=` values (12 characters or more) and whole connection strings are fingerprinted too, and those can be guessable by someone who can read the state file; this is now stated. Also stated: a shell command counts as outgoing only when it names a network tool or an `http(s)://` address (a script that sends data by itself is not caught), only a whole connection string is matched (not its password part), and only the first 100,000 characters of a tool result are scanned.
+- **README version lines were left at 0.16.0** after 0.16.1 (Status line, download address, attestation command). `scripts/check-docs.ts` now fails when the README's Status line, download address, attestation command or sample start-up line names another version than package.json, and when a path written in backticks leaves the repository (CONTRIBUTING named the suite conventions by a relative path that is broken on GitHub; it now links them by URL).
+
 ## [0.16.1] - 2026-12-17
 
 ### Changed

@@ -21,7 +21,7 @@
 // remembered. Everything here fails open: a problem of ours never stops a tool call or a session.
 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { engine } from '../engine.ts';
 import { type JsonObject, getObject, getString, isObject, parseJsonc } from '../parsers/json.ts';
@@ -33,6 +33,10 @@ const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const MAX_DIGESTS = 500;
 const MAX_TEXT = 400_000;
 const MIN_SECRET_CHARS = 12;
+/** A lock older than this is taken to be left over from a process that died. */
+const LOCK_STALE_MS = 2_000;
+/** How long a PostToolUse hook waits for another one to finish its update before giving up (failing open). */
+const LOCK_WAIT_MS = 3_000;
 const MAX_CANDIDATES = 4000;
 /** Kinds of scanSecrets that are personal data, not credentials: not remembered. */
 const PERSONAL_KINDS = new Set(['email', 'phone', 'card-number', 'iban', 'ssn', 'aadhaar', 'cnic', 'stripe-test-key']);
@@ -91,13 +95,93 @@ export function readState(home: string, sessionId: string, now: Date): Provenanc
   }
 }
 
-function writeState(home: string, sessionId: string, state: ProvenanceState, now: Date, isNew: boolean): void {
+const sleepMs = (ms: number): void => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+};
+
+/**
+ * Take the session's lock file (created with O_EXCL, so only one process gets it). A lock older than LOCK_STALE_MS is
+ * removed. Returns false when the lock could not be taken within LOCK_WAIT_MS; the caller then writes nothing.
+ */
+function takeLock(lock: string, now: () => number): boolean {
+  const deadline = now() + LOCK_WAIT_MS;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      closeSync(openSync(lock, 'wx', 0o600));
+      return true;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') return false;
+    }
+    try {
+      if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) {
+        rmSync(lock, { force: true });
+        continue;
+      }
+    } catch {
+      continue; // the holder removed it between our two calls: try again at once
+    }
+    if (now() >= deadline) return false;
+    sleepMs(Math.min(5 + attempt * 2, 25));
+  }
+}
+
+/** Replace the state file in one step (temporary file, then rename), so a reader never sees half a file. */
+function replaceFile(path: string, text: string): void {
+  const tmp = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+  writeFileSync(tmp, text, { mode: 0o600 });
+  for (let attempt = 0; ; attempt++) {
+    try {
+      renameSync(tmp, path);
+      return;
+    } catch (e) {
+      // Windows refuses to replace a file another process is reading at that moment: wait briefly and retry.
+      const code = (e as NodeJS.ErrnoException).code;
+      if (attempt >= 20 || (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY')) {
+        rmSync(tmp, { force: true });
+        throw e;
+      }
+      sleepMs(5);
+    }
+  }
+}
+
+/**
+ * Read, change and write the session's state while holding its lock, so parallel PostToolUse hooks (Claude Code runs
+ * read-only tools in parallel) never overwrite each other's secrets or create a second salt. `change` gets the current
+ * state (a new one, with a new salt, only when none exists yet) and returns true when it changed something. Returns
+ * the state as written, or null when the lock could not be taken or the write failed (fail open: nothing is kept).
+ */
+function updateState(home: string, sessionId: string, now: Date, change: (state: ProvenanceState, isNew: boolean) => boolean): ProvenanceState | null {
+  const dir = join(home, STATE_DIR);
+  const file = stateFile(home, sessionId);
+  const lock = `${file}.lock`;
   try {
-    const dir = join(home, STATE_DIR);
     mkdirSync(dir, { recursive: true });
-    writeFileSync(stateFile(home, sessionId), `${JSON.stringify({ ...state, digests: state.digests.slice(-MAX_DIGESTS) })}\n`, { mode: 0o600 });
-    // Tidy up when a new session starts: state files of sessions idle for more than 24 hours (bounded, best effort).
-    if (!isNew) return;
+  } catch {
+    return null;
+  }
+  if (!takeLock(lock, () => Date.now())) return null;
+  try {
+    const before = readState(home, sessionId, now);
+    const state = before ?? freshState(now);
+    const changed = change(state, before === null);
+    // Write when something changed, or once an hour to keep an active session from expiring.
+    if (before === null || changed || now.getTime() - Date.parse(state.updated) > 60 * 60 * 1000) {
+      state.updated = now.toISOString();
+      replaceFile(file, `${JSON.stringify({ ...state, digests: state.digests.slice(-MAX_DIGESTS) })}\n`);
+      if (before === null) tidyOldStates(dir, now);
+    }
+    return state;
+  } catch {
+    return null;
+  } finally {
+    rmSync(lock, { force: true });
+  }
+}
+
+/** When a new session starts: remove state, lock and temporary files of sessions idle for more than 24 hours. */
+function tidyOldStates(dir: string, now: Date): void {
+  try {
     let seen = 0;
     for (const name of readdirSync(dir)) {
       if (!name.startsWith(PROVENANCE_PREFIX) || ++seen > 200) continue;
@@ -105,7 +189,7 @@ function writeState(home: string, sessionId: string, state: ProvenanceState, now
       if (now.getTime() - statSync(path).mtimeMs > MAX_AGE_MS) rmSync(path, { force: true });
     }
   } catch {
-    // best effort: remembering is an extra layer
+    // best effort
   }
 }
 
@@ -255,35 +339,30 @@ export function runClaudePostToolUse(stdinText: string, options: ProvenanceOptio
     const leg = legOf(toolName, toolInput);
     if (leg === null) return none;
     const now = (options.now ?? (() => new Date()))();
-    const before = readState(home, sessionId, now);
-    const state = before ?? freshState(now);
-    const was = JSON.stringify([state.privateRead, state.untrusted, state.digests.length]);
-    let secrets = 0;
-    if (leg === 'untrusted') state.untrusted = true;
-    else {
-      const found = secretValues(textOf((input as Record<string, unknown>)['tool_response']));
-      const have = new Set(state.digests.map((x) => x.d));
-      for (const s of found) {
-        const d = digest(state.salt, s.value);
-        if (!have.has(d)) state.digests.push({ d, kind: s.kind });
-        have.add(d);
-        secrets++;
-      }
-      if (found.length > 0) state.privateRead = true;
-    }
-    let stdout = '';
+    // Find the secrets before taking the lock (the slow part); only the cheap digests are made under it.
+    const found = leg === 'local' ? secretValues(textOf((input as Record<string, unknown>)['tool_response'])) : [];
     let noted = false;
-    if (state.privateRead && state.untrusted && !state.noted) {
-      state.noted = true;
-      noted = true;
-      stdout = `${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: TRIFECTA_NOTE } })}\n`;
-    }
-    // Write only when something changed, or to keep an active session from expiring (once an hour).
-    const changed = before === null || was !== JSON.stringify([state.privateRead, state.untrusted, state.digests.length]) || noted;
-    if (changed || now.getTime() - Date.parse(state.updated) > 60 * 60 * 1000) {
-      state.updated = now.toISOString();
-      writeState(home, sessionId, state, now, before === null);
-    }
+    const state = updateState(home, sessionId, now, (s) => {
+      const was = JSON.stringify([s.privateRead, s.untrusted, s.digests.length]);
+      if (leg === 'untrusted') s.untrusted = true;
+      else {
+        const have = new Set(s.digests.map((x) => x.d));
+        for (const f of found) {
+          const d = digest(s.salt, f.value);
+          if (!have.has(d)) s.digests.push({ d, kind: f.kind });
+          have.add(d);
+        }
+        if (found.length > 0) s.privateRead = true;
+      }
+      if (s.privateRead && s.untrusted && !s.noted) {
+        s.noted = true;
+        noted = true;
+      }
+      return noted || was !== JSON.stringify([s.privateRead, s.untrusted, s.digests.length]);
+    });
+    if (state === null) return none;
+    const secrets = found.length;
+    const stdout = noted ? `${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: TRIFECTA_NOTE } })}\n` : '';
     return { stdout, recorded: { secrets, leg, noted } };
   } catch {
     return none;

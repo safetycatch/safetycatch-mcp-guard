@@ -8,6 +8,11 @@
 //  3. Repository-relative links in the Markdown files resolve to a file or folder inside this repository. Each tool
 //     is its own repository on GitHub, so a link that leaves it ("../safetycatch-engine/") is broken there.
 //  4. AGENTS.md exists, and every `pnpm run <name>` / `node --run <name>` it mentions is a script in package.json.
+//  5. README.md names the current version wherever it states the release: the "Status:" line, release download
+//     addresses (`/releases/download/vX/<name>-X.tgz`), the `gh attestation verify <name>-X.tgz` line and the sample
+//     start-up line (`SafetyCatch <Product> X is running`). A patch release must not leave the old number there.
+//  6. A path written in backticks that starts with "../" (for example `../docs/CONVENTIONS.md`) must stay inside this
+//     repository; on GitHub the suite's documents are linked by URL.
 //
 // Exits 1 with one line per problem. ASCII only, no dependencies.
 
@@ -71,6 +76,30 @@ else {
   for (const m of agents.matchAll(/(?:pnpm run|node --run)\s+([a-z][\w:.-]*)/g)) {
     const name = m[1] as string;
     if (pkg.scripts?.[name] === undefined) problems.push(`AGENTS.md: "${m[0]}" names a script that package.json does not have`);
+  }
+}
+
+// 5. README version references
+const readme = existsSync(join(ROOT, 'README.md')) ? read('README.md') : '';
+const VERSION_SPOTS: Array<[RegExp, string]> = [
+  [/\*\*Status:\*\*\s*(\d+\.\d+\.\d+)/g, 'Status line'],
+  [/\/releases\/download\/v(\d+\.\d+\.\d+)\//g, 'release download address (tag)'],
+  [/\/releases\/download\/v\d+\.\d+\.\d+\/[a-z0-9-]+?-(\d+\.\d+\.\d+)\.tgz/g, 'release download address (file name)'],
+  [/gh attestation verify [a-z0-9-]+?-(\d+\.\d+\.\d+)\.tgz/g, 'attestation command'],
+  [/SafetyCatch [A-Z][A-Za-z]+ (\d+\.\d+\.\d+) is running/g, 'sample start-up line'],
+];
+for (const [re, what] of VERSION_SPOTS) {
+  for (const m of readme.matchAll(re)) {
+    if (m[1] !== version) problems.push(`README.md: ${what} says ${m[1]}, package.json is ${version}`);
+  }
+}
+
+// 6. Paths in backticks that leave the repository
+for (const file of markdownFiles(ROOT)) {
+  const text = readFileSync(file, 'utf8').replace(/```[\s\S]*?```/g, '');
+  for (const m of text.matchAll(/`(\.\.\/[^`\s]+)`/g)) {
+    const rel = relative(ROOT, resolve(dirname(file), m[1] as string));
+    if (rel.startsWith('..')) problems.push(`${relative(ROOT, file).split(sep).join('/')}: path "${m[1]}" leaves this repository (name the suite document by its URL)`);
   }
 }
 
