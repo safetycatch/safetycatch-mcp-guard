@@ -4,7 +4,7 @@
 
 It is part of the [SafetyCatch](https://github.com/safetycatch/safetycatch#readme) suite and uses the shared [safetycatch-engine](https://github.com/safetycatch/safetycatch-engine#readme) for command, link and secret checks.
 
-- **Status:** 0.16.2, not published to npm. Read-only by default, no network use, no telemetry.
+- **Status:** 0.16.3, not published to npm. Read-only by default, no network use, no telemetry.
 - **Runs on:** Node.js 22.18 or newer, on Windows, macOS and Linux. Pure TypeScript, no native code.
 
 ## Who it is for
@@ -32,13 +32,13 @@ It is part of the [SafetyCatch](https://github.com/safetycatch/safetycatch#readm
 You need [Node.js](https://nodejs.org/) 22.18 or newer. Install it with one command (the line for the newest version is always on the [latest release](https://github.com/safetycatch/safetycatch-mcp-guard/releases/latest)):
 
 ```bash
-npm install -g https://github.com/safetycatch/safetycatch-mcp-guard/releases/download/v0.16.2/safetycatch-mcp-guard-0.16.2.tgz
+npm install -g https://github.com/safetycatch/safetycatch-mcp-guard/releases/download/v0.16.3/safetycatch-mcp-guard-0.16.3.tgz
 safetycatch-agent help
 ```
 
 On Windows, type this in Command Prompt. If PowerShell answers "running scripts is disabled on this system", PowerShell blocks the small launcher files npm adds, Command Prompt does not.
 
-To check that the file you downloaded was built by this repository's release workflow from the tagged source (optional, needs the [GitHub CLI](https://cli.github.com/)): `gh attestation verify safetycatch-mcp-guard-0.16.2.tgz -R safetycatch/safetycatch-mcp-guard`.
+To check that the file you downloaded was built by this repository's release workflow from the tagged source (optional, needs the [GitHub CLI](https://cli.github.com/)): `gh attestation verify safetycatch-mcp-guard-0.16.3.tgz -R safetycatch/safetycatch-mcp-guard`.
 
 To remove it: first take the hook out of your Claude Code settings (it is set to block every tool call if the program is missing), then `npm uninstall -g safetycatch-mcp-guard`. To update, run the install line of the newer release; the hook keeps working because the program stays in the same place.
 
@@ -210,7 +210,7 @@ Which files and flags are known, and which of them were verified against vendor 
 
 | Package | Version | License | Why |
 |---|---|---|---|
-| [safetycatch-engine](https://github.com/safetycatch/safetycatch-engine) | 0.1.36, pinned in `engine.lock.json` (`link:../safetycatch-engine` during development) | Apache-2.0 (rules CC-BY-4.0); bundles tldts (MIT) with Public Suffix List data (MPL-2.0) | `analyzeCommand`, `analyzeUrl`, `scanSecrets` and helpers. Pure TypeScript, no network. |
+| [safetycatch-engine](https://github.com/safetycatch/safetycatch-engine) | 0.1.37, pinned in `engine.lock.json` (`link:../safetycatch-engine` during development) | Apache-2.0 (rules CC-BY-4.0); bundles tldts (MIT) with Public Suffix List data (MPL-2.0) | `analyzeCommand`, `analyzeUrl`, `scanSecrets` and helpers. Pure TypeScript, no network. |
 
 No other runtime dependencies. The JSON / JSONC, TOML-subset, YAML-subset, front-matter and shell-word parsers and the MCP client and server are implemented in this repository to keep the attack surface small. Dev only: `typescript` 7.0.2, `esbuild` 0.28.2, `@types/node` 24.19.4. `pnpm audit --prod`: 0 vulnerabilities (2026-11-26).
 

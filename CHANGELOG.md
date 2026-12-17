@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.16.3] - 2026-12-17
+
+### Changed
+
+- Built with detection engine 0.1.37 (`engine.lock.json` names tag `v0.1.37`; 0.16.2 was built with 0.1.36). What changes for agents: a shell command that pairs an official installer address with a download from an unlisted host in another part (after `;`, `&&`, `||` or a new line) is no longer treated as an official install; up to 12 encoded payloads in one command are decoded (was 5), and a command with more is reported as not fully checked. The engine's message, page and download-page changes do not affect the agent guard.
+
 ## [0.16.2] - 2026-12-17
 
 Fixes from the independent review of 0.16.0 and 0.16.1.
