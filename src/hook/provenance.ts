@@ -21,7 +21,7 @@
 // remembered. Everything here fails open: a problem of ours never stops a tool call or a session.
 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { closeSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, linkSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { engine } from '../engine.ts';
 import { type JsonObject, getObject, getString, isObject, parseJsonc } from '../parsers/json.ts';
@@ -33,7 +33,7 @@ const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const MAX_DIGESTS = 500;
 const MAX_TEXT = 400_000;
 const MIN_SECRET_CHARS = 12;
-/** A lock older than this is taken to be left over from a process that died. */
+/** A lock older than this (or dated in the future, after a clock change) is taken to be left over from a process that died. */
 const LOCK_STALE_MS = 2_000;
 /** How long a PostToolUse hook waits for another one to finish its update before giving up (failing open). */
 const LOCK_WAIT_MS = 3_000;
@@ -99,29 +99,125 @@ const sleepMs = (ms: number): void => {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 };
 
+/** Error codes that mean "busy right now, try again": EEXIST, and on Windows EPERM/EACCES/EBUSY while another
+ * process is deleting the lock or still has it open. */
+const BUSY_CODES = new Set(['EEXIST', 'EPERM', 'EACCES', 'EBUSY']);
+
+/** The file operations the lock uses; tests replace them to simulate Windows errors. */
+export interface LockFs {
+  open: (path: string) => number;
+  write: (fd: number, text: string) => void;
+  close: (fd: number) => void;
+  read: (path: string) => string;
+  mtimeMs: (path: string) => number;
+  rename: (from: string, to: string) => void;
+  link: (existing: string, path: string) => void;
+  remove: (path: string) => void;
+}
+
+const realLockFs: LockFs = {
+  open: (path) => openSync(path, 'wx', 0o600),
+  write: (fd, text) => {
+    writeSync(fd, text);
+  },
+  close: (fd) => closeSync(fd),
+  read: (path) => readFileSync(path, 'utf8'),
+  mtimeMs: (path) => statSync(path).mtimeMs,
+  rename: (from, to) => renameSync(from, to),
+  link: (existing, path) => linkSync(existing, path),
+  remove: (path) => rmSync(path, { force: true }),
+};
+
+const isBusy = (e: unknown): boolean => BUSY_CODES.has((e as NodeJS.ErrnoException).code ?? '');
+
 /**
- * Take the session's lock file (created with O_EXCL, so only one process gets it). A lock older than LOCK_STALE_MS is
- * removed. Returns false when the lock could not be taken within LOCK_WAIT_MS; the caller then writes nothing.
+ * Take a left-over lock away without racing another waiter. The lock is renamed to a unique name (only one process
+ * can rename it); if the file we got is not the one we judged stale (its token changed in between), it belonged to a
+ * live holder, so it is put back with link(), which fails rather than overwrite a newer lock.
  */
-function takeLock(lock: string, now: () => number): boolean {
-  const deadline = now() + LOCK_WAIT_MS;
+function takeOverStale(lock: string, seenToken: string, fs: LockFs): void {
+  const aside = `${lock}.${process.pid}.${randomBytes(4).toString('hex')}.stale`;
+  try {
+    fs.rename(lock, aside);
+  } catch {
+    return; // someone else moved or removed it first: just try again
+  }
+  let token = '';
+  try {
+    token = fs.read(aside);
+  } catch {
+    // unreadable: treat as the stale one
+  }
+  if (token !== seenToken) {
+    try {
+      fs.link(aside, lock);
+    } catch {
+      // a newer lock exists already; the live holder will notice it no longer owns the lock and write nothing
+    }
+  }
+  try {
+    fs.remove(aside);
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Take the session's lock file. It is created with O_EXCL (only one process gets it) and holds a random owner token.
+ * Busy errors are retried, including the Windows EPERM/EACCES/EBUSY seen while another process deletes the lock. A lock
+ * older than LOCK_STALE_MS, or dated in the future, is taken over (see takeOverStale). Returns the owner token, or null
+ * when the lock could not be taken within LOCK_WAIT_MS; the caller then writes nothing (fail open).
+ */
+export function takeLock(lock: string, now: () => number = Date.now, fs: LockFs = realLockFs, waitMs = LOCK_WAIT_MS): string | null {
+  const deadline = now() + waitMs;
+  const token = randomBytes(16).toString('hex');
   for (let attempt = 0; ; attempt++) {
     try {
-      closeSync(openSync(lock, 'wx', 0o600));
-      return true;
+      const fd = fs.open(lock);
+      try {
+        fs.write(fd, token);
+      } finally {
+        fs.close(fd);
+      }
+      return token;
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') return false;
+      if (!isBusy(e)) return null;
     }
     try {
-      if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) {
-        rmSync(lock, { force: true });
+      const seen = fs.read(lock);
+      const age = Date.now() - fs.mtimeMs(lock);
+      if (age > LOCK_STALE_MS || age < -LOCK_STALE_MS) {
+        takeOverStale(lock, seen, fs);
         continue;
       }
     } catch {
-      continue; // the holder removed it between our two calls: try again at once
+      // the holder removed it between our calls, or Windows refused the read for a moment: try again
     }
-    if (now() >= deadline) return false;
+    if (now() >= deadline) return null;
     sleepMs(Math.min(5 + attempt * 2, 25));
+  }
+}
+
+/** True while the lock file still holds our token. */
+function ownsLock(lock: string, token: string, fs: LockFs = realLockFs): boolean {
+  try {
+    return fs.read(lock) === token;
+  } catch {
+    return false;
+  }
+}
+
+/** Remove the lock only if it is still ours (a holder that was too slow may have lost it to a stale takeover). */
+export function releaseLock(lock: string, token: string, fs: LockFs = realLockFs): void {
+  if (!ownsLock(lock, token, fs)) return;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try {
+      fs.remove(lock);
+      return;
+    } catch (e) {
+      if (!isBusy(e)) return;
+      sleepMs(5);
+    }
   }
 }
 
@@ -160,7 +256,8 @@ function updateState(home: string, sessionId: string, now: Date, change: (state:
   } catch {
     return null;
   }
-  if (!takeLock(lock, () => Date.now())) return null;
+  const token = takeLock(lock);
+  if (token === null) return null;
   try {
     const before = readState(home, sessionId, now);
     const state = before ?? freshState(now);
@@ -168,6 +265,9 @@ function updateState(home: string, sessionId: string, now: Date, change: (state:
     // Write when something changed, or once an hour to keep an active session from expiring.
     if (before === null || changed || now.getTime() - Date.parse(state.updated) > 60 * 60 * 1000) {
       state.updated = now.toISOString();
+      // A holder slower than LOCK_STALE_MS may have lost the lock to a takeover: then write nothing (fail open)
+      // rather than overwrite the newer holder's update.
+      if (!ownsLock(lock, token)) return null;
       replaceFile(file, `${JSON.stringify({ ...state, digests: state.digests.slice(-MAX_DIGESTS) })}\n`);
       if (before === null) tidyOldStates(dir, now);
     }
@@ -175,7 +275,7 @@ function updateState(home: string, sessionId: string, now: Date, change: (state:
   } catch {
     return null;
   } finally {
-    rmSync(lock, { force: true });
+    releaseLock(lock, token);
   }
 }
 

@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.16.4] - 2026-12-17
+
+### Fixed
+
+- **The provenance lock could still lose a secret on Windows or after a killed hook** (round-5 revalidation of innov-02). 0.16.2 gave up at once when opening the lock failed with anything but "already exists", and Windows answers EPERM while another process is deleting the lock: with 40 parallel hooks, 1 secret in 40 was lost. A lock left by a killed hook could also be removed by two waiters at once, so both wrote and one update was lost (5 of 36 rounds in the reviewer's test), and a lock dated in the future (clock change) blocked every update until the clock caught up. Now:
+  - the lock file holds a random owner token;
+  - EPERM, EACCES and EBUSY are retried like "already exists";
+  - a lock older than 2 seconds or dated in the future is moved aside under a unique name, so only one waiter takes it over; if the file moved aside is not the one judged stale, it is put back;
+  - a holder writes the state, and removes the lock, only while the lock still holds its token.
+- If the lock cannot be taken within 3 seconds the call is still not remembered (fail open); the docs now say so instead of "no update is lost".
+
+### Tests
+
+- New `test/provenance-lock.test.ts` (7): stale and future-dated locks taken over, a fresh foreign lock respected, simulated EPERM/EACCES/EBUSY retried, a non-busy error gives up, a foreign lock is not removed, a lock replaced between the stale check and the takeover is put back.
+- `test/provenance-concurrency.test.ts`: a left-over 60-second-old lock plus 10 hook processes at once keeps every digest and leaves no lock, moved-aside or temporary file. The existing 8-process test is unchanged: its failure under load was the EPERM path fixed here (the reviewer reproduced 1 loss in 15 rounds); its assertions are not loosened.
+- Checked by hand: 16 processes at once with 4 CPU-busy processes alongside, 4 rounds, 16/16 kept every round.
+
 ## [0.16.3] - 2026-12-17
 
 ### Changed

@@ -8,13 +8,13 @@
 
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { mkdirSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { before, describe, test } from 'node:test';
 import { loadEngine } from '../src/engine.ts';
 import { decide } from '../src/hook/claude.ts';
-import { PROVENANCE_PREFIX, readState } from '../src/hook/provenance.ts';
+import { PROVENANCE_PREFIX, readState, stateFile } from '../src/hook/provenance.ts';
 import type { JsonObject } from '../src/parsers/json.ts';
 import { tempDir } from './helpers.ts';
 
@@ -90,5 +90,22 @@ describe('innov-02: parallel PostToolUse hooks keep every secret', () => {
     const state = readState(home, session, new Date());
     assert.equal(state?.salt, salt, 'the salt never changes');
     assert.equal(state?.digests.length, 1 + wave.length);
+  });
+
+  test('a lock left over by a killed hook (60 s old) plus 10 processes at once: every digest is kept (0.16.4)', async () => {
+    const home = tempDir();
+    const project = tempDir();
+    const session = 'parallel-session-stale';
+    mkdirSync(join(home, '.safetycatch'), { recursive: true });
+    const lock = `${stateFile(home, session)}.lock`;
+    writeFileSync(lock, 'killed-holder');
+    const old = (Date.now() - 60_000) / 1000;
+    utimesSync(lock, old, old);
+    const tokens = Array.from({ length: 10 }, (_, i) => token(301 + i));
+    await Promise.all(tokens.map((t) => runPostToolUse(home, project, session, t)));
+    const state = readState(home, session, new Date());
+    assert.equal(state?.digests.length, tokens.length, 'no update was lost to the stale-lock takeover');
+    const left = readdirSync(join(home, '.safetycatch')).filter((n) => n.startsWith(PROVENANCE_PREFIX) && !n.endsWith('.json'));
+    assert.deepEqual(left, [], 'no lock, moved-aside lock or temporary file is left behind');
   });
 });
